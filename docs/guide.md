@@ -305,7 +305,7 @@ img.CopyPixelsTo(block, new ImageRect(100, 100, 16, 16));       // a rectangle
 Image fromMemory = Image.FromPixels<Rgba32>(pixels, width, height);   // the other direction
 ```
 
-Pixel structs: `Gray8`, `Gray16`, `GrayFloat`, `GrayAlpha8`, `Rgb24`, `Rgba32`, `Rgb48`, `Rgba64`, `RgbaHalf`, `RgbFloat`, `RgbaFloat`, `Cmyk32`, `LabFloat`. `Image.Format` is a runtime `PixelFormat` (`Rgb8`, `Rgba8`, `Gray8`, ...).
+Pixel structs: `Gray8`, `Gray16`, `GrayFloat`, `GrayAlpha8`, `GrayAlpha16`, `Rgb24`, `Rgba32`, `Rgb48`, `Rgba64`, `RgbaHalf`, `RgbFloat`, `RgbaFloat`, `Cmyk32`, `LabFloat`. `Image.Format` is a runtime `PixelFormat` (`Rgb8`, `Rgba8`, `Gray8`, ...).
 
 For editing, use a `Canvas`: a mutable image stored in 128×128 tiles created on first write.
 
