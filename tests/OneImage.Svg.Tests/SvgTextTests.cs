@@ -392,6 +392,36 @@ public class SvgTextTests
     }
 
     [Fact]
+    public void AnUnderlineDownAVerticalColumnIsOneLineEvenWhereACharacterComesFromAFallbackFace()
+    {
+        // CSS Text Decoration 3: the line's place comes from the decorating element's first available font, so the ideograph (drawn from the
+        // CJK face) and the Latin letters under one underline share a single bar.
+        Rgba32[] px = RenderWith($"<svg {Ns} viewBox='0 0 100 50' width='100' height='50'><text x='50' y='2' font-size='10' writing-mode='tb' text-decoration='underline' font-family='Noto Sans, Noto Sans CJK JP'>\u65E5Hi</text></svg>", "NotoSansCJK-Subset.otf", "NotoSans-Subset-Regular.ttf");
+        int LeftmostInk(int y0, int y1)
+        {
+            int left = int.MaxValue;
+            for (int y = y0; y < y1; y++)
+            {
+                for (int x = 0; x < 100; x++)
+                {
+                    if (px[(y * 100) + x].A >= 24)
+                    {
+                        left = Math.Min(left, x);
+                        break;
+                    }
+                }
+            }
+
+            return left;
+        }
+
+        int top = LeftmostInk(3, 10);
+        int bottom = LeftmostInk(14, 24);
+        Assert.NotEqual(int.MaxValue, top);
+        Assert.Equal(top, bottom);
+    }
+
+    [Fact]
     public void LetterSpacingIsNotAppliedBetweenTheLettersOfACursiveScript()
     {
         // CSS Text 3, cursive tracking: spacing would break the joins, so Arabic letters keep their natural advances.

@@ -164,6 +164,9 @@ internal sealed class Placed
 
     public Affine FrameMatrix => Frame ?? Matrix;
 
+    /// <summary>In vertical text: how far the cluster's own baseline lies from its span's (they differ for a character drawn from a fallback face); decoration bars move by it so one line runs down the column.</summary>
+    public double LineDrop { get; set; }
+
     /// <summary>The outline of the cluster in the space <see cref="Matrix"/> maps from.</summary>
     public Path Outline => Upright ? (_upright ??= Cluster.GetUprightOutline(UprightBaseline)) : Cluster.GetOutline();
 

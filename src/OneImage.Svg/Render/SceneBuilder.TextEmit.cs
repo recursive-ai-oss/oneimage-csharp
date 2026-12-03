@@ -421,32 +421,38 @@ internal sealed partial class SceneBuilder
                     continue;
                 }
 
-                FontMetrics fm = p.Font.Metrics;
-                float s = p.Font.Size / (float)fm.UnitsPerEm;
+                // The line sits where the decorating element's first available font puts it, even over a character drawn from a fallback face
+                // (CSS Text Decoration 3, "Text Decoration Line Position": the position is taken from the element's primary font), so one element has one bar.
+                Font df = a.Primary ?? p.Span.Primary ?? p.Font;
+                FontMetrics fm = df.Metrics;
+                float s = df.Size / (float)fm.UnitsPerEm;
                 float width = (float)(p.Advance / p.XScale);
                 if (!(width > 0) || !float.IsFinite(width))
                 {
                     continue;
                 }
 
-                float thick = Math.Max(fm.UnderlineThickness * s, p.Font.Size / 24f);
+                float thick = Math.Max(fm.UnderlineThickness * s, df.Size / 24f);
+                float drop = (float)p.LineDrop;
                 runs ??= [];
                 if (a.Ts.Underline)
                 {
-                    float yc = -fm.UnderlinePosition * s;
+                    // In a vertical column the line is drawn along the edge of the line box, one descent from the baseline (the column's left edge),
+                    // not at the font's underline position; the same for every character of the column.
+                    float yc = p.Frame is not null ? (Math.Abs(fm.Descender) * s) + drop : (-fm.UnderlinePosition * s) + drop;
                     Add(runs, a, 0, new Bar(p.FrameMatrix, 0, yc - (thick / 2), width, thick));
                 }
 
                 if (a.Ts.Overline)
                 {
-                    float top = (-fm.Ascender * s) - (thick / 2);
+                    float top = (-fm.Ascender * s) - (thick / 2) + drop;
                     Add(runs, a, 1, new Bar(p.FrameMatrix, 0, top, width, thick));
                 }
 
                 if (a.Ts.LineThrough)
                 {
                     float sthick = fm.StrikeoutSize > 0 ? fm.StrikeoutSize * s : thick;
-                    float yc = -fm.StrikeoutPosition * s;
+                    float yc = (-fm.StrikeoutPosition * s) + drop;
                     Add(runs, a, 2, new Bar(p.FrameMatrix, 0, yc - (sthick / 2), width, sthick));
                 }
             }

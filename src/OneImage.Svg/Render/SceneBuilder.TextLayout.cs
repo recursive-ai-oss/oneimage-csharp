@@ -472,6 +472,12 @@ internal sealed partial class SceneBuilder
             double r = double.IsNaN(rot) ? 0 : rot;
             // lengthAdjust=spacingAndGlyphs stretches the glyphs along the column: the rotated ones along their own x, the upright ones in y.
             p.Frame = Place(baseX, cy, 90 + r, p.XScale);
+            if (p.Span.Primary is { } lineFont && !ReferenceEquals(lineFont, p.Font))
+            {
+                double ls = lineFont.Size / (double)lineFont.Metrics.UnitsPerEm;
+                p.LineDrop = baseX - (cx - ((Math.Abs(lineFont.Metrics.Ascender) - Math.Abs(lineFont.Metrics.Descender)) * ls / 2));
+            }
+
             p.Matrix = p.Upright ? Place(cx, cy, r, 1).Multiply(Affine.Scale(1, p.XScale)) : p.Frame.Value;
             top = Math.Min(top, Math.Min(cy, cy + p.Advance));
             bottom = Math.Max(bottom, Math.Max(cy, cy + p.Advance));
