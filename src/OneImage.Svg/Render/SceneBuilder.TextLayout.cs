@@ -3,7 +3,6 @@ using System.Numerics;
 using OneImage.Drawing;
 using OneImage.Svg.Dom;
 using OneImage.Text;
-using OneImage.Text.Unicode;
 using Path = OneImage.Drawing.Path;
 
 namespace OneImage.Svg.Render;
@@ -107,9 +106,7 @@ internal sealed partial class SceneBuilder
             TSpan sp = m.Spans[m.CharSpan[i]];
             int cp = CodePointAt(text, i, c1);
             Font? f = sp.Chain!.Pick(cp);
-            // Only Vertical_Orientation U stands upright. Tu (the ideographic comma and full stop, small kana, full-width ! ? , .) is laid
-            // down like the common renderers do, so it keeps its horizontal glyph instead of taking the font's vertical form.
-            int kern = (sp.Ts.Kerning ? 0 : 1) | (vertical && VerticalOrientation.Of(cp) == VerticalOrientationClass.U ? 4 : 0);
+            int kern = (sp.Ts.Kerning ? 0 : 1) | (vertical && TextShaping.IsUprightInVerticalText(cp) ? 4 : 0);
             if (f is null || !sp.Ts.SmallCaps || (kern & 4) != 0)
             {
                 return (f, kern);

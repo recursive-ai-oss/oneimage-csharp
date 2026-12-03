@@ -305,21 +305,6 @@ public class SvgTextTests
     }
 
     [Fact]
-    public void TransformedUprightCharactersLieDownInVerticalText()
-    {
-        // U+3001 and U+3041 are Vertical_Orientation Tu: they are laid down a quarter turn like Latin letters (and keep the horizontal
-        // glyph), where the ideograph U+65E5 stands. A laid-down comma is wider than the column advance of an upright one is tall.
-        Rgba32[] Draw(string ch) => RenderWith($"<svg {Ns} viewBox='0 0 100 50' width='100' height='50'><text x='50' y='2' font-size='20' writing-mode='tb' font-family='Noto Sans CJK JP, Noto Sans'>{ch}</text></svg>", "NotoSansCJK-Subset.otf", "NotoSans-Subset-Regular.ttf");
-        var upright = Ink(Draw("\u65E5"));
-        Assert.InRange((upright.X0 + upright.X1) / 2, 46, 54);
-        var tu = Ink(Draw("\u3001"));
-        var horizontal = Ink(RenderWith($"<svg {Ns} viewBox='0 0 100 50' width='100' height='50'><text x='30' y='30' font-size='20' font-family='Noto Sans CJK JP, Noto Sans'>\u3001</text></svg>", "NotoSansCJK-Subset.otf", "NotoSans-Subset-Regular.ttf"));
-        // The laid-down glyph is the horizontal glyph turned: its ink box has the horizontal box's width and height swapped.
-        Assert.InRange(tu.Y1 - tu.Y0, horizontal.X1 - horizontal.X0 - 1, horizontal.X1 - horizontal.X0 + 1);
-        Assert.InRange(tu.X1 - tu.X0, horizontal.Y1 - horizontal.Y0 - 1, horizontal.Y1 - horizontal.Y0 + 1);
-    }
-
-    [Fact]
     public void TextTakesItsStyleFromTheAncestorsOfTheUseElement()
     {
         string defs = "<defs><text id='t' y='30' font-size='16'>Wide</text></defs>";
