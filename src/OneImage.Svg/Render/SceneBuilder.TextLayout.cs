@@ -366,9 +366,27 @@ internal sealed partial class SceneBuilder
         double y0 = TextModel.IsSet(m.Y, head.Index) ? m.Y![head.Index] : curY;
         double cx = x0, cy = y0;
 
-        // A dy moves the text position for the character it belongs to and every character after it in reading order, so it is summed along the
-        // logical order, not the visual one (in a right-to-left run the first character is drawn last).
+        // A dx or dy moves the text position for the character it belongs to and every character after it in reading order (SVG 2, text layout
+        // algorithm, "Adjust positions: dx, dy": the shift accumulates over the characters in logical order and is added to each character's
+        // position), so both are summed along the logical order, not the visual one (in a right-to-left run the first character is drawn last).
+        double[]? sumDx = null;
         double[]? sumDy = null;
+        double totalDx = 0;
+        if (m.Dx is not null)
+        {
+            sumDx = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                double d = TextModel.Get(m.Dx, all[first + i].Index);
+                if (!double.IsNaN(d))
+                {
+                    totalDx += d;
+                }
+
+                sumDx[i] = totalDx;
+            }
+        }
+
         if (m.Dy is not null)
         {
             sumDy = new double[count];
@@ -390,16 +408,12 @@ internal sealed partial class SceneBuilder
         foreach (int oi in order)
         {
             Placed p = all[first + oi];
-            double dx = TextModel.Get(m.Dx, p.Index);
-            if (!double.IsNaN(dx))
-            {
-                cx += dx;
-            }
-
             double rot = TextModel.Get(m.Rot, p.Index);
-            p.Matrix = Place(cx + p.RunOffset, (sumDy is null ? y0 : y0 + sumDy[oi]) + p.Span.ShiftDown, double.IsNaN(rot) ? 0 : rot, p.XScale);
+            p.Matrix = Place(cx + (sumDx is null ? 0 : sumDx[oi]) + p.RunOffset, (sumDy is null ? y0 : y0 + sumDy[oi]) + p.Span.ShiftDown, double.IsNaN(rot) ? 0 : rot, p.XScale);
             cx += p.Advance;
         }
+
+        cx += totalDx;
 
         // Anchoring works on the extent of the chunk's glyphs (they need not run in order once dx is negative); the spacing after the
         // last character does not count as part of the text.

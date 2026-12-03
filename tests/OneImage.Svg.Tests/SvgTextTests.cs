@@ -464,6 +464,24 @@ public class SvgTextTests
     }
 
     [Fact]
+    public void ADxAddsUpInReadingOrderAlsoInARightToLeftWord()
+    {
+        // SVG 2 text layout, "Adjust positions: dx, dy": the shift accumulates over the characters in logical order and each character
+        // is moved from its own place. In a right-to-left word the first letter is drawn rightmost, so a dx on the second letter moves
+        // that letter alone, to the right, towards and past the first. (Summed in drawing order, the whole word would move together and
+        // keep its width.)
+        const string Arabic = "اب";
+        Rgba32[] Draw(string attrs) => RenderWith($"<svg {Ns} viewBox='0 0 100 50' width='100' height='50'><text x='50' y='35' font-size='16' text-anchor='middle' {attrs}>{Arabic}</text></svg>", "NotoSansArabic-Subset-Regular.ttf");
+        var plain = Ink(Draw(""));
+        var moved = Ink(Draw("dx='0 14'"));
+        Assert.NotEqual(plain.X1 - plain.X0, moved.X1 - moved.X0);
+
+        // A dx on the first letter moves it and, because the shift accumulates, the letter after it too: the whole word keeps its width.
+        var whole = Ink(Draw("dx='10'"));
+        Assert.Equal(plain.X1 - plain.X0, whole.X1 - whole.X0);
+    }
+
+    [Fact]
     public void TextLengthSpacingInAnRtlRunSitsBeforeEachLetterInReadingOrder()
     {
         // The text keeps its start and end: the glyph at the right end of the run is drawn at the right end of its advance, so the stretched
