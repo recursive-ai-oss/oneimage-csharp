@@ -163,7 +163,8 @@ internal static class CommandParser
                     (f, upscale, minMode) = (Fit.Stretch, true, true);
                     break;
                 case "stretch":
-                    (f, upscale) = (Fit.Stretch, true);
+                    // The same as fit=stretch: no enlarging flag of its own (docs/web.md).
+                    f = Fit.Stretch;
                     break;
                 default:
                     throw Bad("rmode");

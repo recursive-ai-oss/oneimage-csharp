@@ -53,7 +53,7 @@ public sealed partial class Image
         var descriptor = new OpDescriptor(
             "convert_color",
             new OpParameter("profile", ProfileId(profile)),
-            new OpParameter("intent", intent.ToString()),
+            new OpParameter("intent", intent.ToString().ToLowerInvariant()),
             new OpParameter("bpc", blackPointCompensation));
         Image mapped = Map(
             static (n, a) =>
@@ -131,6 +131,20 @@ public sealed partial class Image
             h = (h ^ b) * 16777619;
         }
 
-        return p.Description + "#" + h.ToString("x8", CultureInfo.InvariantCulture);
+        // Lower case with runs of other characters folded to one underscore, like every other descriptor value.
+        var name = new System.Text.StringBuilder();
+        foreach (char c in p.Description)
+        {
+            if (char.IsAsciiLetterOrDigit(c))
+            {
+                name.Append(char.ToLowerInvariant(c));
+            }
+            else if (name.Length > 0 && name[^1] != '_')
+            {
+                name.Append('_');
+            }
+        }
+
+        return name.ToString().TrimEnd('_') + "#" + h.ToString("x8", CultureInfo.InvariantCulture);
     }
 }

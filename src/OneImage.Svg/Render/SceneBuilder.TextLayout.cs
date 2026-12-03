@@ -12,6 +12,11 @@ internal sealed partial class SceneBuilder
 {
     private const double SmallCapsScale = 0.8;
 
+    // Scripts whose letters join into a connected stroke (Unicode joining scripts), by block.
+    private static bool IsCursive(int cp) =>
+        cp is >= 0x0600 and <= 0x077F or >= 0x0840 and <= 0x085F or >= 0x08A0 and <= 0x08FF or >= 0x07C0 and <= 0x07FF
+            or >= 0x1800 and <= 0x18AF or >= 0xA840 and <= 0xA87F or >= 0xFB50 and <= 0xFDFF or >= 0xFE70 and <= 0xFEFF or >= 0x1E900 and <= 0x1E95F;
+
     private static bool MayNeedBidi(string text, int from, int to)
     {
         for (int i = from; i < to; i++)
@@ -165,14 +170,16 @@ internal sealed partial class SceneBuilder
                 int gi = pos + c.Start;
                 TSpan owner = m.Spans[m.CharSpan[gi]];
                 bool upright = (optIndex & 4) != 0;
-                double adv = (upright ? c.VerticalAdvance : c.Advance) + owner.Ts.LetterSpacing;
+                // CSS Text 3 (cursive tracking): letter-spacing is not applied between the letters of a cursive script, which would break their joins.
+                double spacing = IsCursive(CodePointAt(text, gi, c1)) ? 0 : owner.Ts.LetterSpacing;
+                double adv = (upright ? c.VerticalAdvance : c.Advance) + spacing;
                 if (text[gi] is ' ' or '\u00a0')
                 {
                     adv += owner.Ts.WordSpacing;
                 }
 
                 Count();
-                all.Add(new Placed { Cluster = c, Span = owner, Font = font, Index = gi, Length = c.Length, Level = lv is null ? (byte)0 : lv[gi - c0], Chunk = chunkId, Advance = adv, Upright = upright });
+                all.Add(new Placed { Cluster = c, Span = owner, Font = font, Index = gi, Length = c.Length, Level = lv is null ? (byte)0 : lv[gi - c0], Chunk = chunkId, Advance = adv, Spacing = spacing, Extra = spacing, Upright = upright });
             }
 
             if ((all.Count & 0x3FF) == 0)
@@ -214,6 +221,12 @@ internal sealed partial class SceneBuilder
         bool moved = (!double.IsNaN(dx) && dx != 0) || (!double.IsNaN(dy) && dy != 0);
         bool turned = !double.IsNaN(rot) != !double.IsNaN(prev) || (!double.IsNaN(rot) && rot != prev);
         if (!moved && !turned)
+        {
+            return false;
+        }
+
+        // Letters of a cursive script keep their joins whatever moves them: the word is shaped whole and each cluster is placed on its own.
+        if (i > 0 && IsCursive(text[i]) && IsCursive(text[i - 1]))
         {
             return false;
         }
@@ -291,6 +304,7 @@ internal sealed partial class SceneBuilder
                 for (int i = a; i < b - 1; i++)
                 {
                     all[i].Advance += delta;
+                    all[i].Extra += delta;
                 }
             }
         }
@@ -351,23 +365,39 @@ internal sealed partial class SceneBuilder
         double x0 = TextModel.IsSet(m.X, head.Index) ? m.X![head.Index] : curX;
         double y0 = TextModel.IsSet(m.Y, head.Index) ? m.Y![head.Index] : curY;
         double cx = x0, cy = y0;
+
+        // A dy moves the text position for the character it belongs to and every character after it in reading order, so it is summed along the
+        // logical order, not the visual one (in a right-to-left run the first character is drawn last).
+        double[]? sumDy = null;
+        if (m.Dy is not null)
+        {
+            sumDy = new double[count];
+            double run = 0;
+            for (int i = 0; i < count; i++)
+            {
+                double d = TextModel.Get(m.Dy, all[first + i].Index);
+                if (!double.IsNaN(d))
+                {
+                    run += d;
+                }
+
+                sumDy[i] = run;
+            }
+
+            cy = y0 + run;
+        }
+
         foreach (int oi in order)
         {
             Placed p = all[first + oi];
             double dx = TextModel.Get(m.Dx, p.Index);
-            double dy = TextModel.Get(m.Dy, p.Index);
             if (!double.IsNaN(dx))
             {
                 cx += dx;
             }
 
-            if (!double.IsNaN(dy))
-            {
-                cy += dy;
-            }
-
             double rot = TextModel.Get(m.Rot, p.Index);
-            p.Matrix = Place(cx, cy + p.Span.ShiftDown, double.IsNaN(rot) ? 0 : rot, p.XScale);
+            p.Matrix = Place(cx + p.RunOffset, (sumDy is null ? y0 : y0 + sumDy[oi]) + p.Span.ShiftDown, double.IsNaN(rot) ? 0 : rot, p.XScale);
             cx += p.Advance;
         }
 
@@ -377,13 +407,13 @@ internal sealed partial class SceneBuilder
         for (int i = 0; i < count; i++)
         {
             Placed p = all[first + i];
-            double left = p.Matrix.E;
+            double left = p.Matrix.E - p.RunOffset;
             double right = left + p.Advance;
             minX = Math.Min(minX, Math.Min(left, right));
             maxX = Math.Max(maxX, Math.Max(left, right));
         }
 
-        maxX -= all[first + order[^1]].Span.Ts.LetterSpacing;
+        maxX -= all[first + order[^1]].Spacing;
 
         // A dx on the first character moves the whole chunk: the anchor point is where the text would start with it.
         double firstDx = TextModel.Get(m.Dx, head.Index);
@@ -440,14 +470,21 @@ internal sealed partial class SceneBuilder
             double baseX = cx - ((Math.Abs(fm.Ascender) - Math.Abs(fm.Descender)) * scale / 2);
             double rot = TextModel.Get(m.Rot, p.Index);
             double r = double.IsNaN(rot) ? 0 : rot;
-            p.Frame = Place(baseX, cy, 90 + r, 1);
-            p.Matrix = p.Upright ? Place(cx, cy, r, 1) : p.Frame.Value;
+            // lengthAdjust=spacingAndGlyphs stretches the glyphs along the column: the rotated ones along their own x, the upright ones in y.
+            p.Frame = Place(baseX, cy, 90 + r, p.XScale);
+            if (p.Span.Primary is { } lineFont && !ReferenceEquals(lineFont, p.Font))
+            {
+                double ls = lineFont.Size / (double)lineFont.Metrics.UnitsPerEm;
+                p.LineDrop = baseX - (cx - ((Math.Abs(lineFont.Metrics.Ascender) - Math.Abs(lineFont.Metrics.Descender)) * ls / 2));
+            }
+
+            p.Matrix = p.Upright ? Place(cx, cy, r, 1).Multiply(Affine.Scale(1, p.XScale)) : p.Frame.Value;
             top = Math.Min(top, Math.Min(cy, cy + p.Advance));
             bottom = Math.Max(bottom, Math.Max(cy, cy + p.Advance));
             cy += p.Advance;
         }
 
-        bottom -= all[first + order[^1]].Span.Ts.LetterSpacing;
+        bottom -= all[first + order[^1]].Spacing;
         double firstDy = TextModel.Get(m.Dy, head.Index);
         double at = double.IsNaN(firstDy) ? y0 : y0 + firstDy;
         double shift = anchor switch

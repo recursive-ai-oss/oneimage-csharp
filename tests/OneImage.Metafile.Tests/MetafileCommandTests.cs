@@ -112,7 +112,8 @@ public sealed class MetafileCommandTests
             Assert.True(depth >= 0);
         }
 
-        Assert.Equal(0, depth);
+        // The second RestoreDC names more states than exist, so it changes nothing; the two saves left open stay open, as in GDI.
+        Assert.Equal(2, depth);
         Assert.Contains(rec.All, c => c is DiagnosticCommand d && d.Message.Contains("RestoreDC"));
     }
 

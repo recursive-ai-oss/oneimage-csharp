@@ -40,6 +40,19 @@ internal sealed class TextStyle
     public string[] Families = ["serif"];
     public int Weight = 400;
     public bool Italic;
+
+    /// <summary>Set by <c>font-style: oblique</c>; <see cref="SlantAngle"/> is then its angle in degrees.</summary>
+    public bool Oblique;
+    public double SlantAngle;
+
+    /// <summary><c>font-stretch</c> as a percentage of normal (50 to 200).</summary>
+    public double Stretch = 100;
+
+    /// <summary><c>font-optical-sizing</c>: whether an <c>opsz</c> axis follows the font size.</summary>
+    public bool OpticalSizing = true;
+
+    /// <summary><c>font-variation-settings</c>: axis tag and value pairs in the order written; null for <c>normal</c>.</summary>
+    public (string Tag, float Value)[]? Variations;
     public bool SmallCaps;
     public TextAnchor Anchor;
     public double LetterSpacing;
@@ -120,10 +133,51 @@ internal sealed class TextStyle
                     if (initial || value == "normal")
                     {
                         t.Italic = false;
+                        t.Oblique = false;
                     }
-                    else if (value is "italic" or "oblique" || value.StartsWith("oblique ", StringComparison.Ordinal))
+                    else if (value == "italic")
                     {
                         t.Italic = true;
+                        t.Oblique = false;
+                    }
+                    else if (value == "oblique" || value.StartsWith("oblique ", StringComparison.Ordinal))
+                    {
+                        t.Italic = true;
+                        t.Oblique = true;
+                        t.SlantAngle = value.Length > 8 && ParseAngle(value[8..].Trim()) is { } angle ? angle : 14;
+                    }
+
+                    break;
+                case "font-stretch":
+                    if (initial)
+                    {
+                        t.Stretch = 100;
+                    }
+                    else if (!inherit && ParseStretch(value, parent.Stretch) is { } stretch)
+                    {
+                        t.Stretch = stretch;
+                    }
+
+                    break;
+                case "font-optical-sizing":
+                    if (value == "none")
+                    {
+                        t.OpticalSizing = false;
+                    }
+                    else if (value == "auto" || initial)
+                    {
+                        t.OpticalSizing = true;
+                    }
+
+                    break;
+                case "font-variation-settings":
+                    if (initial || value == "normal")
+                    {
+                        t.Variations = null;
+                    }
+                    else if (!inherit && ParseVariations(value) is { } settings)
+                    {
+                        t.Variations = settings;
                     }
 
                     break;
@@ -429,6 +483,102 @@ internal sealed class TextStyle
         }
 
         return [.. list];
+    }
+
+    private static readonly string[] StretchNames = ["ultra-condensed", "extra-condensed", "condensed", "semi-condensed", "normal", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded"];
+    private static readonly double[] StretchPercents = [50, 62.5, 75, 87.5, 100, 112.5, 125, 150, 200];
+
+    // CSS Fonts 4 font-stretch: a keyword, a percentage, or (SVG 1.1) wider/narrower, one step from the parent's value.
+    private static double? ParseStretch(string value, double parent)
+    {
+        int k = Array.IndexOf(StretchNames, value);
+        if (k >= 0)
+        {
+            return StretchPercents[k];
+        }
+
+        if (value is "wider" or "narrower")
+        {
+            int at = 0;
+            while (at < StretchPercents.Length - 1 && StretchPercents[at + 1] <= parent)
+            {
+                at++;
+            }
+
+            at = Math.Clamp(value == "wider" ? at + 1 : (StretchPercents[at] < parent ? at : at - 1), 0, StretchPercents.Length - 1);
+            return StretchPercents[at];
+        }
+
+        if (value.EndsWith('%') && double.TryParse(value.AsSpan(0, value.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out double pct) && pct >= 0 && double.IsFinite(pct))
+        {
+            return pct;
+        }
+
+        return null;
+    }
+
+    private static double? ParseAngle(string value)
+    {
+        double scale = 1;
+        string number = value;
+        if (value.EndsWith("deg", StringComparison.Ordinal))
+        {
+            number = value[..^3];
+        }
+        else if (value.EndsWith("grad", StringComparison.Ordinal))
+        {
+            number = value[..^4];
+            scale = 0.9;
+        }
+        else if (value.EndsWith("rad", StringComparison.Ordinal))
+        {
+            number = value[..^3];
+            scale = 180 / Math.PI;
+        }
+        else if (value.EndsWith("turn", StringComparison.Ordinal))
+        {
+            number = value[..^4];
+            scale = 360;
+        }
+
+        return double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && double.IsFinite(d) ? Math.Clamp(d * scale, -90, 90) : null;
+    }
+
+    // font-variation-settings: a comma-separated list of a quoted four-character tag (printable ASCII) and a number. Any other form drops the declaration.
+    private static (string, float)[]? ParseVariations(string value)
+    {
+        var list = new List<(string, float)>();
+        foreach (string item in value.Split(','))
+        {
+            string it = item.Trim();
+            if (it.Length < 6 || it[0] is not ('\'' or '"') || it[5] != it[0])
+            {
+                return null;
+            }
+
+            string tag = it.Substring(1, 4);
+            foreach (char c in tag)
+            {
+                if (c < ' ' || c > '~')
+                {
+                    return null;
+                }
+            }
+
+            if (!float.TryParse(it.AsSpan(6).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) || !float.IsFinite(v))
+            {
+                return null;
+            }
+
+            if (list.Count >= 64)
+            {
+                break;
+            }
+
+            list.Add((tag, v));
+        }
+
+        return list.Count == 0 ? null : [.. list];
     }
 
     private static int? ParseWeight(string value, int parent)

@@ -255,7 +255,7 @@ public class TransparencyTests
     }
 
     // 11.6.5.2 /TR: a transfer function applied to the mask values (here inverting). Luminosity 0.25 becomes 0.75.
-    [Fact(Skip = "Known gap: soft-mask /TR is treated as identity (docs/pdf.md, Known approximations)")]
+    [Fact]
     [Trait("Section", "11.6.5.2")]
     public void SoftMaskTransferFunction()
     {

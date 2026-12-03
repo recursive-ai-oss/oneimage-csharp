@@ -222,8 +222,10 @@ internal sealed class RPatternPaint : RPaint
             return null;
         }
 
-        double sx = Math.Sqrt((mp.A * mp.A) + (mp.B * mp.B));
-        double sy = Math.Sqrt((mp.C * mp.C) + (mp.D * mp.D));
+        // The tile's pixel size comes from the scale of the full pattern matrix, measured along its rows: a skew or rotation lengthens the
+        // horizontal scale by the skew and leaves the vertical one alone, which is the size reference renderers round up to whole pixels.
+        double sx = Math.Sqrt((mp.A * mp.A) + (mp.C * mp.C));
+        double sy = Math.Sqrt((mp.B * mp.B) + (mp.D * mp.D));
         double fw = tw * sx, fh = th * sy;
         if (!(fw > 0) || !(fh > 0) || !double.IsFinite(fw + fh))
         {
@@ -259,12 +261,13 @@ internal sealed class RPatternPaint : RPaint
             scaleY = ph / th;
         }
 
-        // The content is drawn at the scale it is seen at, so its edges stay as sharp as a direct drawing; only the tile's size is rounded up
-        // to whole pixels, and the brush stretches that back to the exact period.
+        // The content is drawn at the scale it is seen at, so its edges stay as sharp as a direct drawing. The tile's size is rounded up to
+        // whole pixels and the pattern repeats at that size (not the exact one), as the reference renderer's patterns do: a 25-unit tile at
+        // scale 1.5 repeats every 38 pixels, not 37.5.
         Image tile = GetTile(pw, ph, scaleX, scaleY, contentMatrix);
 
         // Tile pixel -> tile space -> pattern space -> device.
-        Affine m = mp.Multiply(Affine.Translate(tx, ty)).Multiply(Affine.Scale(tw / pw, th / ph));
+        Affine m = mp.Multiply(Affine.Translate(tx, ty)).Multiply(Affine.Scale(1 / scaleX, 1 / scaleY));
         if (!TryMatrix(m, out Matrix3x2 brushMatrix))
         {
             return null;

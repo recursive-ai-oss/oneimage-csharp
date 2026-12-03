@@ -20,12 +20,16 @@ internal sealed class FontFace
     private readonly object _glyfGate = new();
     private TrueTypeGlyphs? _glyf;
     private bool _glyfRead;
+    private readonly Lazy<BitmapGlyphs?> _bitmaps;
+    private readonly Lazy<OpenTypeSvgGlyphs?> _svgGlyphs;
 
     public FontFace(OneFontFace face)
     {
         Inner = face;
         Vertical = VerticalMetrics.TryCreate(face, NumGlyphs);
         Color = ColorGlyphs.TryCreate(face.GetTable("COLR"), face.GetTable("CPAL"));
+        _bitmaps = new Lazy<BitmapGlyphs?>(() => BitmapGlyphs.TryCreate(face.GetTable("CBLC"), face.GetTable("CBDT"), face.GetTable("sbix"), face.GlyphCount));
+        _svgGlyphs = new Lazy<OpenTypeSvgGlyphs?>(() => OpenTypeSvgGlyphs.TryCreate(face.GetTable("SVG ")));
 
         // The OS/2 subscript and superscript recommendations: sizes are not in OneFont's API, so they are read from the table.
         ReadOnlySpan<byte> os2 = face.GetTable("OS/2").Span;
@@ -39,6 +43,12 @@ internal sealed class FontFace
             SuperscriptYOffset = Be.I16(os2, 24);
         }
     }
+
+    /// <summary>Color bitmap glyphs (CBDT/CBLC or sbix), or null when the font has none.</summary>
+    public BitmapGlyphs? Bitmaps => _bitmaps.Value;
+
+    /// <summary>OpenType SVG glyph documents (the SVG table), or null when the font has none.</summary>
+    public OpenTypeSvgGlyphs? SvgGlyphs => _svgGlyphs.Value;
 
     /// <summary>The OneFont face.</summary>
     public OneFontFace Inner { get; }
@@ -182,7 +192,7 @@ internal sealed class FontFace
     /// </summary>
     public Outline GetHintedOutline(int glyph, float pixelSize)
     {
-        if (Inner.IsCff || !(pixelSize >= 4 && pixelSize <= 400) || Glyf() is not { } glyf)
+        if (Inner.IsCff || Inner.IsVariable || !(pixelSize >= 4 && pixelSize <= 400) || Glyf() is not { } glyf)
         {
             return GetOutline(glyph);
         }

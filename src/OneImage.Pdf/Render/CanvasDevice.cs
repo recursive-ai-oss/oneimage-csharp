@@ -113,10 +113,10 @@ internal sealed partial class CanvasDevice : IPdfDevice, IDisposable
 
         _ct.ThrowIfCancellationRequested();
         PdfMatrix m = state.Ctm.Then(_view);
-        DrawingPath? outline = StrokeOutline(path, state, m);
+        DrawingPath? outline = StrokeOutline(path, state, m, _w, _h);
         if (outline is not null)
         {
-            Paint(outline, IntersectionRule.NonZero, state.StrokeColor, state.StrokeAlpha, state);
+            Paint(outline, IntersectionRule.NonZero, state.StrokeColor, state.StrokeAlpha, state, stroke: true);
         }
     }
 
@@ -138,7 +138,7 @@ internal sealed partial class CanvasDevice : IPdfDevice, IDisposable
         _ct.ThrowIfCancellationRequested();
         PdfMatrix m = state.Ctm.Then(_view);
         DrawingPath? fill = PathConvert.ToPath(path, m);
-        DrawingPath? outline = StrokeOutline(path, state, m);
+        DrawingPath? outline = StrokeOutline(path, state, m, _w, _h);
         IntersectionRule rule = evenOdd ? IntersectionRule.EvenOdd : IntersectionRule.NonZero;
         if (fill is not null)
         {
@@ -151,12 +151,12 @@ internal sealed partial class CanvasDevice : IPdfDevice, IDisposable
 
         if (outline is not null)
         {
-            Paint(outline, IntersectionRule.NonZero, state.StrokeColor, state.StrokeAlpha, state);
+            Paint(outline, IntersectionRule.NonZero, state.StrokeColor, state.StrokeAlpha, state, stroke: true);
         }
     }
 
     /// <summary>The stroke of a user-space path as a device-space outline to fill non-zero, or null when it draws nothing.</summary>
-    private static DrawingPath? StrokeOutline(in PdfPath path, in PdfGraphicsState state, in PdfMatrix m)
+    private static DrawingPath? StrokeOutline(in PdfPath path, in PdfGraphicsState state, in PdfMatrix m, int deviceWidth, int deviceHeight)
     {
         double scale = PathConvert.MeanScale(m);
         if (!(scale > 1e-9) || !double.IsFinite(scale))
@@ -165,7 +165,7 @@ internal sealed partial class CanvasDevice : IPdfDevice, IDisposable
         }
 
         DrawingPath? user = PathConvert.ToPath(path, PdfMatrix.Identity, clamp: false);
-        DrawingPath? outline = user is null ? null : StrokeUserPath(user, state, m, scale);
+        DrawingPath? outline = user is null ? null : StrokeUserPath(user, state, m, scale, (deviceWidth, deviceHeight));
         if (state.LineCap != 1)
         {
             return outline;
@@ -247,7 +247,12 @@ internal sealed partial class CanvasDevice : IPdfDevice, IDisposable
         }
     }
 
-    private static DrawingPath? StrokeUserPath(DrawingPath user, in PdfGraphicsState state, in PdfMatrix m, double scale)
+    /// <summary>
+    /// Strokes a user-space path into a device-space outline. With <paramref name="deviceSize"/> the outline is only looked at inside that
+    /// many device pixels, so a long stroke is built only where it comes near them (every cell of a page draws the whole display list, and a
+    /// stroke of a million segments would otherwise be built in full for each cell).
+    /// </summary>
+    private static DrawingPath? StrokeUserPath(DrawingPath user, in PdfGraphicsState state, in PdfMatrix m, double scale, (int Width, int Height)? deviceSize = null)
     {
         // A line thinner than a pixel is drawn one pixel wide (width 0 means exactly that: the thinnest line the device can draw).
         double minWidth = 1.0 / scale;
@@ -262,7 +267,16 @@ internal sealed partial class CanvasDevice : IPdfDevice, IDisposable
         StrokeCap cap = state.LineCap switch { 1 => StrokeCap.Round, 2 => StrokeCap.Square, _ => StrokeCap.Butt };
         double miter = double.IsFinite(state.MiterLimit) && state.MiterLimit >= 1 ? state.MiterLimit : 10;
         double tolerance = DrawingPath.DefaultTolerance / scale;
-        DrawingPath outline = StrokeBuilder.Build(user, width, join, cap, miter, dash, state.DashPhase, tolerance);
+        (double, double, double, double)? cull = null;
+        if (deviceSize is { } size && Invert(m, out PdfMatrix inverse))
+        {
+            // Two pixels of slack for the anti-aliased edge.
+            PdfBounds b = inverse.TransformBounds(new PdfBounds(-2, -2, size.Width + 2, size.Height + 2));
+            double x0 = Math.Min(b.Left, b.Right), x1 = Math.Max(b.Left, b.Right), y0 = Math.Min(b.Bottom, b.Top), y1 = Math.Max(b.Bottom, b.Top);
+            cull = (x0, y0, x1, y1);
+        }
+
+        DrawingPath outline = StrokeBuilder.Build(user, width, join, cap, miter, dash, state.DashPhase, tolerance, cull: cull);
         if (outline.IsEmpty)
         {
             return null;
@@ -310,11 +324,30 @@ internal sealed partial class CanvasDevice : IPdfDevice, IDisposable
     // ---- painting a shape ----
 
     /// <summary>Fills a device-space shape with the paint of a PDF color (solid, shading pattern or tiling pattern).</summary>
-    private void Paint(DrawingPath shape, IntersectionRule rule, in PdfColor color, double alpha, in PdfGraphicsState state)
+    private void Paint(DrawingPath shape, IntersectionRule rule, in PdfColor color, double alpha, in PdfGraphicsState state, bool stroke = false)
     {
         Brush? brush = MakeBrush(color);
         if (brush is null)
         {
+            return;
+        }
+
+        if (color.Pattern is PdfShadingPattern { Dictionary: { } d } && _tint is null && d.GetDictionary("ExtGState") is { } gs)
+        {
+            // 8.7.4.3: a shading pattern's ExtGState puts its constant alpha and blend mode in force while the pattern paints.
+            PdfGraphicsState local = state;
+            if (gs.ContainsKey(stroke ? "CA" : "ca"))
+            {
+                alpha = Math.Clamp(gs.GetDouble(stroke ? "CA" : "ca", alpha), 0, 1);
+            }
+
+            string? bm = gs.Get("BM") is PdfArray { Count: > 0 } arr ? arr.GetName(0) : gs.GetName("BM");
+            if (bm is not null)
+            {
+                local = state with { BlendMode = bm };
+            }
+
+            PaintBrush(brush, shape, rule, alpha, local);
             return;
         }
 
@@ -375,9 +408,14 @@ internal sealed partial class CanvasDevice : IPdfDevice, IDisposable
         };
     }
 
-    private ShadingBrush ShadingPatternBrush(PdfShadingPattern pattern)
+    private ShadingBrush? ShadingPatternBrush(PdfShadingPattern pattern)
     {
         PdfShading s = pattern.Shading;
+        if (!_page.ShadingWithinLimits(s))
+        {
+            return null;
+        }
+
         Span<double> bg = stackalloc double[32];
         Rgba32? background = s.TryGetBackground(bg) ? PdfColors.ToRgba(s.FinalSpace, bg[..s.ColorComponentCount]) : null;
         return new ShadingBrush(s, pattern.Matrix.Then(_view), s.ShadingType is 2 or 3 ? _page.GetLut(s) : null, background, _w, _h);

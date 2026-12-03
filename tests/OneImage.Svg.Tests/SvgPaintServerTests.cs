@@ -313,4 +313,20 @@ public class SvgPaintServerTests
             }
         }
     }
+
+    [Fact]
+    public void ATileThatIsNotAWholeNumberOfPixelsRepeatsAtItsRoundedUpSize()
+    {
+        // A 40 x 25 tile at a scale of 1.5 is 60 x 37.5 pixels; the tile is made 38 pixels high and repeats every 38 rows, not every 37.5.
+        string body = "<pattern id='p' patternUnits='userSpaceOnUse' width='40' height='25'><rect width='40' height='2' fill='black'/></pattern><rect width='100' height='100' fill='url(#p)'/>";
+        Rgba32[] px = SvgRenderTests.Pixels($"<svg {Ns} viewBox='0 0 100 100'>{body}</svg>", 150);
+        bool Dark(int y) => px[(y * 150) + 5].A > 128 && px[(y * 150) + 5].R < 128;
+        Assert.True(Dark(0) && Dark(1));
+        Assert.False(Dark(5));
+        Assert.True(Dark(38) && Dark(39));
+        Assert.False(Dark(37));
+        Assert.True(Dark(76) && Dark(77));
+        Assert.False(Dark(75));
+        Assert.True(Dark(114) && Dark(115));
+    }
 }

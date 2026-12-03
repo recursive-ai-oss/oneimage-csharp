@@ -427,6 +427,7 @@ public sealed partial class Canvas : IDisposable
         if (f == PixelFormat.Gray8) return nameof(Gray8);
         if (f == PixelFormat.GrayAlpha8) return nameof(GrayAlpha8);
         if (f == PixelFormat.Gray16) return nameof(Gray16);
+        if (f == PixelFormat.GrayAlpha16) return nameof(GrayAlpha16);
         if (f == PixelFormat.GrayF32) return nameof(GrayFloat);
         if (f == PixelFormat.Rgb8) return nameof(Rgb24);
         if (f == PixelFormat.Rgba8) return nameof(Rgba32);

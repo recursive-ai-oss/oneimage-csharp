@@ -67,12 +67,13 @@ internal sealed partial class SceneBuilder
     private static Path GlyphGeometry(Placed p) => p.Outline;
 
     // The bounds of everything the text draws, in the text element's user space; null when nothing has ink.
-    private static Box? InkBox(List<Placed> placed)
+    // With includeHidden, characters that are not visible count too (the box of geometry does not depend on visibility).
+    private static Box? InkBox(List<Placed> placed, bool includeHidden = false)
     {
         double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
         foreach (Placed p in placed)
         {
-            if (p.Skip || !p.Span.St.Visible)
+            if (p.Skip || (!includeHidden && !p.Span.St.Visible))
             {
                 continue;
             }
@@ -96,12 +97,12 @@ internal sealed partial class SceneBuilder
 
     // The box paint servers measure text against: each glyph's advance wide and the font's ascent plus descent tall, not the ink, so a gradient
     // spans the line rather than the letters.
-    private static Box? LineBox(List<Placed> placed)
+    private static Box? LineBox(List<Placed> placed, bool includeHidden = false)
     {
         double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
         foreach (Placed p in placed)
         {
-            if (p.Skip || !p.Span.St.Visible)
+            if (p.Skip || (!includeHidden && !p.Span.St.Visible))
             {
                 continue;
             }
@@ -143,7 +144,7 @@ internal sealed partial class SceneBuilder
         Box? lineBox = LineBox(placed) ?? ink;
         BBoxHolder? bbox = lineBox is { } ib ? new BBoxHolder { Known = true, X = ib.X, Y = ib.Y, Width = ib.W, Height = ib.H } : new BBoxHolder { Known = true };
         Path? clip = f.Clip;
-        if (!Decorate(e, ctm, f.Vp, f.UseDepth, ref clip, out Deco? deco, ink))
+        if (!Decorate(e, ctm, f.Vp, f.UseDepth, ref clip, out Deco? deco, lineBox))
         {
             return;
         }
@@ -152,6 +153,11 @@ internal sealed partial class SceneBuilder
         BuildTextNodes(f, ctm, m, placed, clip, ref bbox, nodes);
         if (nodes.Count == 0)
         {
+            if (LineBox(placed, includeHidden: true) is { } hiddenInk)
+            {
+                EmitBoxOnly(f, ctm, Path.Rectangle(Coord.F(hiddenInk.X), Coord.F(hiddenInk.Y), Coord.F(hiddenInk.W), Coord.F(hiddenInk.H)));
+            }
+
             return;
         }
 
@@ -186,6 +192,11 @@ internal sealed partial class SceneBuilder
         foreach (Placed p in placed)
         {
             if (p.Skip || !p.Span.St.Visible)
+            {
+                continue;
+            }
+
+            if (HasPictureGlyphs(p.Font.Face.Data) && TryAddColorGlyphs(p, PaintOfSpan(p.Span, f, ctm, ref bbox), ctm, clip, first))
             {
                 continue;
             }
@@ -410,32 +421,38 @@ internal sealed partial class SceneBuilder
                     continue;
                 }
 
-                FontMetrics fm = p.Font.Metrics;
-                float s = p.Font.Size / (float)fm.UnitsPerEm;
+                // The line sits where the decorating element's first available font puts it, even over a character drawn from a fallback face
+                // (CSS Text Decoration 3, "Text Decoration Line Position": the position is taken from the element's primary font), so one element has one bar.
+                Font df = a.Primary ?? p.Span.Primary ?? p.Font;
+                FontMetrics fm = df.Metrics;
+                float s = df.Size / (float)fm.UnitsPerEm;
                 float width = (float)(p.Advance / p.XScale);
                 if (!(width > 0) || !float.IsFinite(width))
                 {
                     continue;
                 }
 
-                float thick = Math.Max(fm.UnderlineThickness * s, p.Font.Size / 24f);
+                float thick = Math.Max(fm.UnderlineThickness * s, df.Size / 24f);
+                float drop = (float)p.LineDrop;
                 runs ??= [];
                 if (a.Ts.Underline)
                 {
-                    float yc = -fm.UnderlinePosition * s;
+                    // In a vertical column the line is drawn along the edge of the line box, one descent from the baseline (the column's left edge),
+                    // not at the font's underline position; the same for every character of the column.
+                    float yc = p.Frame is not null ? (Math.Abs(fm.Descender) * s) + drop : (-fm.UnderlinePosition * s) + drop;
                     Add(runs, a, 0, new Bar(p.FrameMatrix, 0, yc - (thick / 2), width, thick));
                 }
 
                 if (a.Ts.Overline)
                 {
-                    float top = (-fm.Ascender * s) - (thick / 2);
+                    float top = (-fm.Ascender * s) - (thick / 2) + drop;
                     Add(runs, a, 1, new Bar(p.FrameMatrix, 0, top, width, thick));
                 }
 
                 if (a.Ts.LineThrough)
                 {
                     float sthick = fm.StrikeoutSize > 0 ? fm.StrikeoutSize * s : thick;
-                    float yc = -fm.StrikeoutPosition * s;
+                    float yc = (-fm.StrikeoutPosition * s) + drop;
                     Add(runs, a, 2, new Bar(p.FrameMatrix, 0, yc - (sthick / 2), width, sthick));
                 }
             }

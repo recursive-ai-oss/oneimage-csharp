@@ -258,6 +258,9 @@ internal sealed class RImage : RNode
 
     /// <summary>Gets whether the picture is sampled without smoothing (<c>image-rendering: optimizeSpeed</c>, <c>pixelated</c>, <c>crisp-edges</c>).</summary>
     public bool Pixelated { get; init; }
+
+    /// <summary>Gets whether a picture drawn smaller than it is is sampled bilinearly from its full size, without being shrunk first (glyph bitmaps).</summary>
+    public bool SampleDirectly { get; init; }
 }
 
 /// <summary>The pixels of a raster picture ready to be sampled.</summary>

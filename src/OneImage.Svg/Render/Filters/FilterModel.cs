@@ -205,6 +205,9 @@ internal sealed class FeImage : FePrimitive
     /// <summary>Gets the picture, or <see langword="null"/> for an element reference.</summary>
     public Image? Picture { get; init; }
 
+    /// <summary>Gets whether the picture is scaled without smoothing (<c>image-rendering</c> of <c>optimizeSpeed</c>, <c>pixelated</c> or <c>crisp-edges</c>).</summary>
+    public bool Pixelated { get; init; }
+
     /// <summary>Gets the <c>preserveAspectRatio</c> of the picture.</summary>
     public AspectRatio Aspect { get; init; }
 

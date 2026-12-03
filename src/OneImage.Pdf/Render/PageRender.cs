@@ -24,9 +24,10 @@ internal sealed class PageRender
     private readonly object _cacheGate = new();
     private readonly LinkedList<CacheEntry> _lru = new();
 
-    public PageRender(PdfPage page, PdfRenderOptions options)
+    public PageRender(PdfPage page, PdfRenderOptions options, PdfImageDecoderRegistry decoders)
     {
         _page = page;
+        _decodeOptions = new PdfImageOptions { Decoders = decoders };
         _options = options;
     }
 
@@ -88,6 +89,7 @@ internal sealed class PageRender
                     GenerateAppearances = _options.GenerateAppearances,
                     Scale = 1,
                 };
+                FilterChains.Check(_page, _options.Limits.MaxFilterChain);
                 var probe = new InfoProbe(list);
                 _page.Interpret(probe, o, ct);
                 _info = probe.Info;
@@ -98,6 +100,11 @@ internal sealed class PageRender
                 Exception mapped = PdfErrors.Map(ex);
                 _failure = ExceptionDispatchInfo.Capture(mapped);
                 throw mapped;
+            }
+            catch (ImageLimitException ex)
+            {
+                _failure = ExceptionDispatchInfo.Capture(ex);
+                throw;
             }
         }
     }
@@ -154,7 +161,7 @@ internal sealed class PageRender
         }
     }
 
-    private static readonly PdfImageOptions s_decodeOptions = new();
+    private readonly PdfImageOptions _decodeOptions;
     private static long s_decodeCount;
 
     /// <summary>How many image decodes the process has started (read by tests that check a picture is decoded once, not once per cell).</summary>
@@ -312,7 +319,7 @@ internal sealed class PageRender
 
         try
         {
-            return image.GetData(s_decodeOptions, ct);
+            return image.GetData(_decodeOptions, ct);
         }
         catch (PdfLimitException)
         {
@@ -368,6 +375,130 @@ internal sealed class PageRender
         public int Height;
         public bool Interpolate;
         public readonly Dictionary<(int, int), LinkedListNode<CacheEntry>> Rasters = new();
+    }
+
+    private readonly ConcurrentDictionary<PdfShading, bool> _shadingRuns = new();
+
+    /// <summary>
+    /// False when a PostScript calculator (type 4) function of the shading is longer than <see cref="PdfLimits.MaxType4Operations"/>.
+    /// OnePDF stops such a function and returns whatever was on its stack, so the shading would be drawn with arbitrary colours; it is
+    /// left out instead, as the limits of the document say. A type 4 program has no loops, so its longest path is counted from the
+    /// program text (each number, operator and <c>if</c>/<c>ifelse</c> is one operation); the result is kept per shading.
+    /// </summary>
+    public bool ShadingWithinLimits(PdfShading shading) => _shadingRuns.GetOrAdd(shading, s => CheckShadingFunction(s));
+
+    private bool CheckShadingFunction(PdfShading shading)
+    {
+        if (!shading.HasFunction)
+        {
+            return true;
+        }
+
+        long limit = Document.Limits.MaxType4Operations;
+        var pending = new Stack<PdfObject>();
+        if (shading.Dictionary.Get("Function") is { } root)
+        {
+            pending.Push(root);
+        }
+
+        // Stitching functions hold more functions; the walk is bounded, whatever the document nests.
+        for (int visited = 0; pending.Count > 0 && visited < 4096; visited++)
+        {
+            PdfObject item = pending.Pop();
+            PdfDictionary? dict = item as PdfDictionary ?? (item as PdfStream)?.Dictionary;
+            if (item is PdfArray array)
+            {
+                foreach (PdfObject? child in array.Items)
+                {
+                    if (child is not null)
+                    {
+                        pending.Push(child);
+                    }
+                }
+            }
+            else if (dict is not null && dict.GetInt("FunctionType", -1) == 4 && item is PdfStream stream)
+            {
+                if (Type4Operations(stream.GetDecodedBytes(CancellationToken.None).Span) > limit)
+                {
+                    return false;
+                }
+            }
+            else if (dict is not null && dict.GetInt("FunctionType", -1) == 3 && dict.Get("Functions") is { } children)
+            {
+                pending.Push(children);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The operations on the longest path through a type 4 program: one per number, operator and <c>if</c>/<c>ifelse</c>.</summary>
+    internal static long Type4Operations(ReadOnlySpan<byte> program)
+    {
+        var counts = new List<long> { 0 };
+        var blocks = new List<List<long>> { new() };
+        int i = 0;
+        while (i < program.Length)
+        {
+            byte c = program[i];
+            if (c is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'\f' or 0)
+            {
+                i++;
+            }
+            else if (c == (byte)'%')
+            {
+                while (i < program.Length && program[i] is not ((byte)'\r' or (byte)'\n'))
+                {
+                    i++;
+                }
+            }
+            else if (c == (byte)'{')
+            {
+                counts.Add(0);
+                blocks.Add(new List<long>());
+                i++;
+            }
+            else if (c == (byte)'}')
+            {
+                if (counts.Count > 1)
+                {
+                    long length = counts[^1];
+                    counts.RemoveAt(counts.Count - 1);
+                    blocks.RemoveAt(blocks.Count - 1);
+                    blocks[^1].Add(length);
+                }
+
+                i++;
+            }
+            else
+            {
+                int start = i;
+                while (i < program.Length && program[i] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'\f' or 0 or (byte)'{' or (byte)'}' or (byte)'%'))
+                {
+                    i++;
+                }
+
+                ReadOnlySpan<byte> word = program[start..i];
+                List<long> done = blocks[^1];
+                if (word.SequenceEqual("if"u8) && done.Count >= 1)
+                {
+                    counts[^1] += 1 + done[^1];
+                    done.Clear();
+                }
+                else if (word.SequenceEqual("ifelse"u8) && done.Count >= 2)
+                {
+                    counts[^1] += 1 + Math.Max(done[^1], done[^2]);
+                    done.Clear();
+                }
+                else
+                {
+                    counts[^1]++;
+                }
+            }
+        }
+
+        // The outermost braces are the program itself; its blocks list holds the total.
+        return blocks[0].Count > 0 ? blocks[0][0] + counts[0] : counts[0];
     }
 
     public ShadingLut GetLut(PdfShading shading) =>

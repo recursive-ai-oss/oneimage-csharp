@@ -43,7 +43,7 @@ public sealed partial class Image
         ArgumentNullException.ThrowIfNull(pen);
         ArgumentNullException.ThrowIfNull(path);
         FillSettings s = FillSettings.Check(antialias, IntersectionRule.NonZero, opacity, blend, composition, linear, transform, Format, clip, clipRule);
-        Path outline = path.GenerateOutline(pen, PathStrokeExtensions.ToleranceFor(transform));
+        Path outline = path.GenerateOutlineFor(pen, transform, Width, Height);
         return FillCore(pen.Brush, outline, s, new FillLabel("stroke", path, pen.Describe()));
     }
 

@@ -24,6 +24,27 @@ public class LimitTests
     }
 
     [Fact]
+    public void FilterArrayOfHundredThousandNamesIsBounded()
+    {
+        // A content stream whose /Filter array names /ASCIIHexDecode 100,000 times over a five-byte body.
+        var sb = new System.Text.StringBuilder("%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+            + "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources <<  >> >>\nendobj\n4 0 obj\n<< /Filter [");
+        for (int i = 0; i < 100000; i++)
+        {
+            sb.Append("/ASCIIHexDecode ");
+        }
+
+        sb.Append("] /Length 5 >>\nstream\n0000>\nendstream\nendobj\ntrailer\n<< /Root 1 0 R /Size 100 >>\nstartxref\n0\n%%EOF\n");
+        byte[] pdf = TestPdf.Ascii(sb.ToString());
+        long before = Allocated();
+        var sw = Stopwatch.StartNew();
+        Assert.Throws<ImageLimitException>(() => RenderTests.Load(pdf).ToArray<Rgba32>());
+
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"took {sw.Elapsed}");
+        Assert.True(Allocated() - before < 256L << 20);
+    }
+
+    [Fact]
     public void AbsurdDpiIsRefused()
     {
         byte[] pdf = TestPdf.Page("0 g 0 0 10 10 re f", width: 612, height: 792);

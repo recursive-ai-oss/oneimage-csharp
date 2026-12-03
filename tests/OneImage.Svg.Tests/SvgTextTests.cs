@@ -378,4 +378,143 @@ public class SvgTextTests
         Assert.Throws<ImageLimitException>(() => Render(Nested, limits));
         Render(Nested);
     }
+
+    [Fact]
+    public void UprightIdeographsSitWhereTheEmSquareCenteredInTheFontsLineBoxPutsThem()
+    {
+        // The pen of an upright character is (ascender + descender + em) / 2 below the top of its cell, whatever the font's vertical metrics say.
+        // With the font's size 20 and the column starting at y = 2, the ink of a character cannot start higher than that pen minus its glyph top.
+        string body = "<text x='50' y='2' font-size='20' writing-mode='tb' font-family='Noto Sans CJK JP, Noto Sans'>日</text>";
+        Rgba32[] a = RenderWith($"<svg {Ns} viewBox='0 0 100 50' width='100' height='50'>{body}</svg>", "NotoSansCJK-Subset.otf", "NotoSans-Subset-Regular.ttf");
+        string moved = body.Replace("y='2'", "y='3'", StringComparison.Ordinal);
+        Rgba32[] b = RenderWith($"<svg {Ns} viewBox='0 0 100 50' width='100' height='50'>{moved}</svg>", "NotoSansCJK-Subset.otf", "NotoSans-Subset-Regular.ttf");
+        Assert.Equal(Ink(a).Y0 + 1, Ink(b).Y0);
+    }
+
+    [Fact]
+    public void AnUnderlineDownAVerticalColumnIsOneLineEvenWhereACharacterComesFromAFallbackFace()
+    {
+        // CSS Text Decoration 3: the line's place comes from the decorating element's first available font, so the ideograph (drawn from the
+        // CJK face) and the Latin letters under one underline share a single bar.
+        Rgba32[] px = RenderWith($"<svg {Ns} viewBox='0 0 100 50' width='100' height='50'><text x='50' y='2' font-size='10' writing-mode='tb' text-decoration='underline' font-family='Noto Sans, Noto Sans CJK JP'>\u65E5Hi</text></svg>", "NotoSansCJK-Subset.otf", "NotoSans-Subset-Regular.ttf");
+        int LeftmostInk(int y0, int y1)
+        {
+            int left = int.MaxValue;
+            for (int y = y0; y < y1; y++)
+            {
+                for (int x = 0; x < 100; x++)
+                {
+                    if (px[(y * 100) + x].A >= 24)
+                    {
+                        left = Math.Min(left, x);
+                        break;
+                    }
+                }
+            }
+
+            return left;
+        }
+
+        int top = LeftmostInk(3, 10);
+        int bottom = LeftmostInk(14, 24);
+        Assert.NotEqual(int.MaxValue, top);
+        Assert.Equal(top, bottom);
+    }
+
+    [Fact]
+    public void LetterSpacingIsNotAppliedBetweenTheLettersOfACursiveScript()
+    {
+        // CSS Text 3, cursive tracking: spacing would break the joins, so Arabic letters keep their natural advances.
+        const string Arabic = "ابتج";
+        int Width(string attrs)
+        {
+            Rgba32[] px = RenderWith($"<svg {Ns} viewBox='0 0 100 50' width='100' height='50'><text x='10' y='35' font-size='20' {attrs}>{Arabic}</text></svg>", "NotoSansArabic-Subset-Regular.ttf");
+            var ink = Ink(px);
+            return ink.X1 - ink.X0;
+        }
+
+        Assert.Equal(Width(""), Width("letter-spacing='6'"));
+    }
+
+    [Fact]
+    public void LettersOfACursiveWordStayJoinedWhenOneOfThemIsMoved()
+    {
+        // A dy on a letter moves that letter only; the word is still shaped as one, so the neighbors keep their joining forms.
+        const string Arabic = "بتجح";
+        Rgba32[] Draw(string attrs) => RenderWith($"<svg {Ns} viewBox='0 0 100 50' width='100' height='50'><text x='10' y='25' font-size='20' {attrs}>{Arabic}</text></svg>", "NotoSansArabic-Subset-Regular.ttf");
+        var plain = Ink(Draw(""));
+        var moved = Ink(Draw("dy='0 0 8'"));
+
+        // Splitting the shaping run would give the letters isolated forms and change the width; the shifted word is as wide as the plain one.
+        Assert.Equal(plain.X1 - plain.X0, moved.X1 - moved.X0);
+        Assert.True(moved.Y1 > plain.Y1);
+    }
+
+    [Fact]
+    public void ADyOnTheFirstLetterOfARightToLeftWordMovesTheWholeWord()
+    {
+        const string Arabic = "بتجح";
+        Rgba32[] Draw(string attrs) => RenderWith($"<svg {Ns} viewBox='0 0 100 50' width='100' height='50'><text x='10' y='15' font-size='16' {attrs}>{Arabic}</text></svg>", "NotoSansArabic-Subset-Regular.ttf");
+        var plain = Ink(Draw(""));
+        var moved = Ink(Draw("dy='10'"));
+        Assert.Equal(plain.Y0 + 10, moved.Y0);
+        Assert.Equal(plain.Y1 + 10, moved.Y1);
+        Assert.Equal(plain.X0, moved.X0);
+        Assert.Equal(plain.X1, moved.X1);
+    }
+
+    [Fact]
+    public void TextLengthSpacingInAnRtlRunSitsBeforeEachLetterInReadingOrder()
+    {
+        // The text keeps its start and end: the glyph at the right end of the run is drawn at the right end of its advance, so the stretched
+        // text ends at x + textLength rather than short by the spacing after its last letter.
+        const string Arabic = "ابتج";
+        Rgba32[] px = RenderWith($"<svg {Ns} viewBox='0 0 100 50' width='100' height='50'><text x='10' y='35' font-size='16' textLength='80'>{Arabic}</text></svg>", "NotoSansArabic-Subset-Regular.ttf");
+        var ink = Ink(px);
+        Assert.InRange(ink.X1, 86, 90);
+    }
+
+    [Fact]
+    public void ALengthAdjustedVerticalColumnStretchesItsGlyphsAlongTheColumn()
+    {
+        var plain = Ink(Render("<text x='50' y='2' font-size='10' writing-mode='tb'>Text</text>"));
+        var stretched = Ink(Render("<text x='50' y='2' font-size='10' writing-mode='tb' textLength='44' lengthAdjust='spacingAndGlyphs'>Text</text>"));
+        Assert.InRange(stretched.Y1 - stretched.Y0, 38, 46);
+        Assert.True(stretched.Y1 - stretched.Y0 > plain.Y1 - plain.Y0);
+
+        // Along the column the glyphs themselves are longer (a lone letter's ink grows with the stretch).
+        var one = Ink(Render("<text x='50' y='2' font-size='10' writing-mode='tb'>T</text>"));
+        var oneStretched = Ink(Render("<text x='50' y='2' font-size='10' writing-mode='tb' textLength='24' lengthAdjust='spacingAndGlyphs'>T</text>"));
+        Assert.True(oneStretched.Y1 - oneStretched.Y0 > (one.Y1 - one.Y0) * 1.5);
+    }
+
+    [Fact]
+    public void AFilterOnTextUsesTheLineBoxOfTheTextAsItsBoundingBox()
+    {
+        // x/y/width/height of 0/0/1/1 on the object bounding box: the font's ascent above the baseline to its descent below, not the ink of the letters.
+        string svg = $"<svg {Ns} viewBox='0 0 100 50' width='100' height='50' font-family='Noto Sans' font-size='20'>"
+            + "<filter id='f' x='0' y='0' width='1' height='1'><feFlood flood-color='#00f'/></filter>"
+            + "<text x='10' y='30' filter='url(#f)'>ii</text></svg>";
+        Rgba32[] px = Load(svg).ToArray<Rgba32>();
+        int Count(int y) { int n = 0; for (int x = 0; x < 100; x++) { if (px[(y * 100) + x].B == 255) { n++; } } return n; }
+
+        // Noto Sans: ascender 1.069 em, descender 0.293 em, so the box spans y = 30 - 21.4 .. 30 + 5.9.
+        Assert.True(Count(8) > 0, "flood reaches the ascender line");
+        Assert.Equal(0, Count(7));
+        Assert.True(Count(35) > 0, "flood reaches the descender line");
+        Assert.Equal(0, Count(36));
+    }
+
+    [Fact]
+    public void ATextPathFollowsTheReferencedShapesTransformOrigin()
+    {
+        // The path is turned a quarter about its center like the shape drawn from it, so the text lies along the turned path.
+        string Svg(string pathAttrs) => $"<svg {Ns} xmlns:xlink='http://www.w3.org/1999/xlink' viewBox='0 0 100 50' width='100' height='50' font-family='Noto Sans'>"
+            + $"<defs><path id='p' d='M 10 25 L 60 25' {pathAttrs}/></defs><text font-size='10'><textPath xlink:href='#p'>Hello</textPath></text></svg>";
+        var turned = Ink(Load(Svg("transform='rotate(90)' transform-origin='35 25'")).ToArray<Rgba32>());
+
+        // Turned about (35, 25) the path becomes the vertical line x = 35 from y = 0 to 50: the text runs down it.
+        Assert.InRange((turned.X0 + turned.X1) / 2, 28, 42);
+        Assert.True(turned.Y1 - turned.Y0 > turned.X1 - turned.X0);
+    }
 }

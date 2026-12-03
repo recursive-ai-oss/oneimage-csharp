@@ -57,15 +57,21 @@ public static class PdfImageCodecs
         }
     }
 
-    /// <summary>Fills the shared registry with what is missing, never replacing a decoder the application registered itself.</summary>
-    internal static void RegisterDefaults()
+    /// <summary>
+    /// Registers this package's JPEG (<c>DCTDecode</c>), JPEG 2000 (<c>JPXDecode</c>) and JBIG2 (<c>JBIG2Decode</c>) decoders in OnePDF's shared
+    /// registry (<see cref="PdfImageDecoderRegistry.Default"/>), so that code which reads PDFs through OnePDF directly decodes those images with
+    /// OneImage. A filter that already has a decoder keeps it: this never replaces one the application registered itself. <see cref="Jpx"/>
+    /// and <see cref="Jbig2"/> are honoured as they are when the method is called (a null one is not registered). Call it once at start-up;
+    /// repeating it changes nothing. To fill a registry of your own, or to replace what is registered, use <see cref="Register"/>.
+    /// <para>
+    /// Formats made by <see cref="PdfFormat"/> do not depend on this call: each one reads the shared registry, adds what it lacks and keeps
+    /// its own copy.
+    /// </para>
+    /// </summary>
+    public static void RegisterDefaults()
     {
         PdfImageDecoderRegistry shared = PdfImageDecoderRegistry.Default;
-        if (!shared.TryGet("DCTDecode", out _))
-        {
-            shared.Register("DCTDecode", DctImageDecoder.Instance);
-        }
-
+        EnsureSharedDct(shared);
         if (Jpx is { } jpx && !shared.TryGet("JPXDecode", out _))
         {
             shared.Register("JPXDecode", jpx);
@@ -75,6 +81,62 @@ public static class PdfImageCodecs
         {
             shared.Register("JBIG2Decode", jbig2);
         }
+    }
+
+    /// <summary>
+    /// Fills the shared registry with the JPEG decoder if none is there, never replacing a decoder the application registered itself.
+    /// JPX and JBIG2 are not put there: a format reads <see cref="Jpx"/> and <see cref="Jbig2"/> into its own registry (see
+    /// <see cref="CreateRegistry"/>), so setting one to null affects the formats created afterwards and no state leaks between formats.
+    /// </summary>
+    internal static void EnsureSharedDct() => EnsureSharedDct(PdfImageDecoderRegistry.Default);
+
+    private static void EnsureSharedDct(PdfImageDecoderRegistry shared)
+    {
+        if (!shared.TryGet("DCTDecode", out _))
+        {
+            shared.Register("DCTDecode", DctImageDecoder.Instance);
+        }
+    }
+
+    /// <summary>
+    /// The registry one format draws with: a copy of the shared one (so the application's own registrations count), with this package's
+    /// DCT decoder if none is registered, and the JPX and JBIG2 decoders as <see cref="Jpx"/> and <see cref="Jbig2"/> are now.
+    /// A decoder set to null is removed from the copy, even when an earlier format or the application registered one.
+    /// </summary>
+    internal static PdfImageDecoderRegistry CreateRegistry()
+    {
+        PdfImageDecoderRegistry registry = PdfImageDecoderRegistry.Default.Clone();
+        if (!registry.TryGet("DCTDecode", out _))
+        {
+            registry.Register("DCTDecode", DctImageDecoder.Instance);
+        }
+
+        // The built-in decoders yield to one the application registered itself; a decoder set through the properties wins.
+        if (Jpx is { } jpx)
+        {
+            if (!ReferenceEquals(jpx, JpxImageDecoder.Instance) || !registry.TryGet("JPXDecode", out _))
+            {
+                registry.Register("JPXDecode", jpx);
+            }
+        }
+        else
+        {
+            registry.Unregister("JPXDecode");
+        }
+
+        if (Jbig2 is { } jbig2)
+        {
+            if (!ReferenceEquals(jbig2, Jbig2ImageDecoder.Instance) || !registry.TryGet("JBIG2Decode", out _))
+            {
+                registry.Register("JBIG2Decode", jbig2);
+            }
+        }
+        else
+        {
+            registry.Unregister("JBIG2Decode");
+        }
+
+        return registry;
     }
 }
 

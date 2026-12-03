@@ -93,7 +93,7 @@ internal sealed partial class CanvasDevice
                 DrawingPath? outline = StrokeUserPath(user, state, total, scale);
                 if (outline is not null)
                 {
-                    Paint(outline, IntersectionRule.NonZero, state.StrokeColor, state.StrokeAlpha, state);
+                    Paint(outline, IntersectionRule.NonZero, state.StrokeColor, state.StrokeAlpha, state, stroke: true);
                 }
             }
         }

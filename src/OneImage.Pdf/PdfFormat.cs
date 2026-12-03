@@ -38,7 +38,7 @@ public sealed class PdfFormat : IImageFormat
     public PdfFormat(PdfRenderOptions? options = null)
     {
         options ??= new PdfRenderOptions();
-        if (!double.IsFinite(options.Dpi) || options.Dpi <= 0 || options.Dpi > 100_000)
+        if (!double.IsFinite(options.Dpi) || options.Dpi <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(options), "Dpi must be finite and positive.");
         }
@@ -51,11 +51,15 @@ public sealed class PdfFormat : IImageFormat
         Options = options;
         Decoder = new PdfDecoder(this);
         OnePdf.Fonts.FontsPackage.Register();
-        PdfImageCodecs.RegisterDefaults();
+        PdfImageCodecs.EnsureSharedDct();
+        Decoders = PdfImageCodecs.CreateRegistry();
     }
 
     /// <summary>Gets a shared instance with default options.</summary>
     public static PdfFormat Instance { get; } = new();
+
+    /// <summary>The image decoders this format draws with, fixed when it was created.</summary>
+    internal OnePdf.PdfImageDecoderRegistry Decoders { get; }
 
     /// <summary>Gets the options of this registration.</summary>
     public PdfRenderOptions Options { get; }
