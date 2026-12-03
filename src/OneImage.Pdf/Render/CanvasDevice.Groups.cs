@@ -137,6 +137,8 @@ internal sealed partial class CanvasDevice
             Image content = layer.View();
             if (shape is not null)
             {
+                RemoveBackdrop(layer, shape, _target);
+                content = layer.View();
                 content = content.ApplyMask(shape.View(), MaskChannel.Alpha);
             }
 
@@ -156,6 +158,50 @@ internal sealed partial class CanvasDevice
             layer.Dispose();
         }
     }
+
+    /// <summary>
+    /// 11.4.8: a non-isolated group's layer was painted over a copy of its backdrop, so its colour is the group mixed with the backdrop.
+    /// Takes the backdrop back out, <c>C = Cn + (Cn - C0) * (a0 / ag - a0)</c>, where <c>ag</c> is what the group's own objects cover
+    /// (<paramref name="shape"/>), so that compositing the group's colour at <c>ag</c> over the backdrop does not mix the backdrop in a
+    /// second time. Without it a group inside a group shows the backdrop through twice and comes out too faint. The layer ends up opaque
+    /// where it was changed; the shape supplies the alpha.
+    /// </summary>
+    private void RemoveBackdrop(Canvas layer, Canvas shape, Canvas backdrop)
+    {
+        int count = _w * _h;
+        Rgba32[] l = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(count);
+        Rgba32[] s = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(count);
+        Rgba32[] b = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(count);
+        try
+        {
+            var rect = new ImageRect(0, 0, _w, _h);
+            layer.CopyTo<Rgba32>(l, rect);
+            shape.CopyTo<Rgba32>(s, rect);
+            backdrop.CopyTo<Rgba32>(b, rect);
+            for (int i = 0; i < count; i++)
+            {
+                int ag = s[i].A;
+                if (ag == 0)
+                {
+                    continue;
+                }
+
+                Rgba32 cn = l[i], c0 = b[i];
+                double a0 = c0.A / 255.0, k = (a0 * 255.0 / ag) - a0;
+                l[i] = new Rgba32(Unmix(cn.R, c0.R, k), Unmix(cn.G, c0.G, k), Unmix(cn.B, c0.B, k), 255);
+            }
+
+            layer.CopyFrom<Rgba32>(l, rect);
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<Rgba32>.Shared.Return(l);
+            System.Buffers.ArrayPool<Rgba32>.Shared.Return(s);
+            System.Buffers.ArrayPool<Rgba32>.Shared.Return(b);
+        }
+    }
+
+    private static byte Unmix(byte cn, byte c0, double k) => (byte)Math.Clamp((int)Math.Round(cn + ((cn - c0) * k)), 0, 255);
 
     // ---- soft masks ----
 
@@ -216,11 +262,17 @@ internal sealed partial class CanvasDevice
     {
         var pixels = new Rgba32[_w * _h];
         layer.CopyTo<Rgba32>(pixels, new ImageRect(0, 0, _w, _h));
-        // The soft mask's transfer function (/TR) is not applied: OnePDF 1.0 does not expose functions to devices.
+        // 11.6.5.2: the transfer function (/TR) maps each mask value; OnePDF hands it over as a 256-entry table.
+        byte[]? transfer = info.TransferTable is { Length: 256 } table ? table : null;
         for (int i = 0; i < pixels.Length; i++)
         {
             Rgba32 p = pixels[i];
             int v = info.Luminosity ? PdfColors.Luma(p) : p.A;
+            if (transfer is not null)
+            {
+                v = transfer[v];
+            }
+
             pixels[i] = new Rgba32(255, 255, 255, (byte)v);
         }
 

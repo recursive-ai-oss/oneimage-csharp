@@ -116,7 +116,7 @@ internal sealed partial class CanvasDevice : IPdfDevice, IDisposable
         DrawingPath? outline = StrokeOutline(path, state, m);
         if (outline is not null)
         {
-            Paint(outline, IntersectionRule.NonZero, state.StrokeColor, state.StrokeAlpha, state);
+            Paint(outline, IntersectionRule.NonZero, state.StrokeColor, state.StrokeAlpha, state, stroke: true);
         }
     }
 
@@ -151,7 +151,7 @@ internal sealed partial class CanvasDevice : IPdfDevice, IDisposable
 
         if (outline is not null)
         {
-            Paint(outline, IntersectionRule.NonZero, state.StrokeColor, state.StrokeAlpha, state);
+            Paint(outline, IntersectionRule.NonZero, state.StrokeColor, state.StrokeAlpha, state, stroke: true);
         }
     }
 
@@ -310,11 +310,30 @@ internal sealed partial class CanvasDevice : IPdfDevice, IDisposable
     // ---- painting a shape ----
 
     /// <summary>Fills a device-space shape with the paint of a PDF color (solid, shading pattern or tiling pattern).</summary>
-    private void Paint(DrawingPath shape, IntersectionRule rule, in PdfColor color, double alpha, in PdfGraphicsState state)
+    private void Paint(DrawingPath shape, IntersectionRule rule, in PdfColor color, double alpha, in PdfGraphicsState state, bool stroke = false)
     {
         Brush? brush = MakeBrush(color);
         if (brush is null)
         {
+            return;
+        }
+
+        if (color.Pattern is PdfShadingPattern { Dictionary: { } d } && _tint is null && d.GetDictionary("ExtGState") is { } gs)
+        {
+            // 8.7.4.3: a shading pattern's ExtGState puts its constant alpha and blend mode in force while the pattern paints.
+            PdfGraphicsState local = state;
+            if (gs.ContainsKey(stroke ? "CA" : "ca"))
+            {
+                alpha = Math.Clamp(gs.GetDouble(stroke ? "CA" : "ca", alpha), 0, 1);
+            }
+
+            string? bm = gs.Get("BM") is PdfArray { Count: > 0 } arr ? arr.GetName(0) : gs.GetName("BM");
+            if (bm is not null)
+            {
+                local = state with { BlendMode = bm };
+            }
+
+            PaintBrush(brush, shape, rule, alpha, local);
             return;
         }
 
@@ -375,9 +394,14 @@ internal sealed partial class CanvasDevice : IPdfDevice, IDisposable
         };
     }
 
-    private ShadingBrush ShadingPatternBrush(PdfShadingPattern pattern)
+    private ShadingBrush? ShadingPatternBrush(PdfShadingPattern pattern)
     {
         PdfShading s = pattern.Shading;
+        if (!_page.ShadingWithinLimits(s))
+        {
+            return null;
+        }
+
         Span<double> bg = stackalloc double[32];
         Rgba32? background = s.TryGetBackground(bg) ? PdfColors.ToRgba(s.FinalSpace, bg[..s.ColorComponentCount]) : null;
         return new ShadingBrush(s, pattern.Matrix.Then(_view), s.ShadingType is 2 or 3 ? _page.GetLut(s) : null, background, _w, _h);

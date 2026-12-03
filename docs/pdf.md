@@ -68,7 +68,8 @@ An image is decoded once per page read and shared by every place that draws it: 
 
 ### Known limitations
 
-- **Soft-mask `/TR` is treated as identity.** OnePDF does not expose function evaluation to devices. Needed from OnePDF: either a public `PdfFunction.Create(PdfObject)`/`Evaluate(ReadOnlySpan<double>, Span<double>)`, or a 256-entry transfer table on `PdfSoftMaskInfo` (null for identity).
+- **Soft-mask `/TR` is applied** through the 256-entry table OnePDF builds (function types 0, 2, 3, 4); a transfer function OnePDF cannot use leaves the mask untransferred. A shading pattern's `/ExtGState` applies its `ca`/`CA` and `BM` while the pattern paints (its other entries, such as a soft mask, are not applied).
+- **A type 4 function longer than `PdfLimits.MaxType4Operations` leaves its shading out.** OnePDF stops such a function and returns what is on its stack; the page is drawn without that shading. The package counts the longest path of the program text (numbers, operators and `if`/`ifelse` once each), which can differ by a few operations from OnePDF's own count, so the limit is exact only to within that.
 - **Text in a non-embedded CJK font draws blank.** The package carries only the standard Latin fonts; there is no CJK fallback font yet.
 - **Check boxes, radio buttons and push buttons under `/NeedAppearances true` keep their stored appearance.** OnePDF regenerates text and choice fields only.
 
