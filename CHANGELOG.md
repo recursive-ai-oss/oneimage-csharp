@@ -280,8 +280,8 @@ First release, published on NuGet as `RecursiveAI.OneImage` (namespace `OneImage
 - Depends only on the .NET base class library; NativeAOT- and trim-compatible.
 - Documentation: a guide, a migration guide from ImageSharp and System.Drawing, a comparison with other libraries, and a [performance page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.0.0/docs/performance.md) with the benchmark method and every loss.
 
-[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.2...HEAD
-[1.11.3]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.1...v1.11.3
+[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.3...HEAD
+[1.11.3]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.2...v1.11.3
 [1.11.2]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.1...v1.11.2
 [1.11.1]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.10.5...v1.11.0
