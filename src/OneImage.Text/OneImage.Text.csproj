@@ -38,6 +38,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="$(LibName).Text.Tests" />
+    <InternalsVisibleTo Include="$(LibName).Svg" />
     <InternalsVisibleTo Include="$(LibName).Benchmarks" />
     <InternalsVisibleTo Include="$(LibName).Fuzz" />
   </ItemGroup>

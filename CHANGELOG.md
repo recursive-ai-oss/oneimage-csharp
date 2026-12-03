@@ -7,7 +7,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `ShapedCluster.GetUprightOutline(float baselineBelowTop)` in `RecursiveAI.OneImage.Text`: the upright outline of a cluster with its pen a given distance below the top of its cell, for callers that place vertical text by their own rule.
+- `PdfRenderLimits.MaxFilterChain` (default 16): the longest `/Filter` chain a stream may name.
+- SVG text uses variable fonts: the `wght`, `wdth`, `ital`, `slnt` and `opsz` axes follow `font-weight`, `font-stretch`, `font-style` (`oblique <angle>`) and the font size, as CSS Fonts 4 maps them, and `font-variation-settings` (and `font-optical-sizing`) is applied on top. `font-stretch` is now parsed (keywords, percentages, `wider` and `narrower`). Outlines and advances vary through `fvar`, `gvar`, `avar`, `HVAR` and `MVAR`.
+- SVG text draws color fonts: COLR version 1 glyphs, OpenType `SVG ` glyph documents (rendered by the package's own renderer under its limits) and CBDT and sbix bitmap glyphs now replace the plain outline. Fonts that are only pictures (CBDT or sbix without outlines, the usual Noto Color Emoji bitmap build) load.
 - `PixelFormat.GrayAlpha16` and the `GrayAlpha16` pixel struct: 16-bit gray with straight alpha. PNG colour type 4 at 16 bits now decodes to it (it was widened to `Rgba16`; reading as `Rgba64` gives the same values) and encodes from it, and TIFF reads and writes it.
+
+### Changed
+
+- `RecursiveAI.OneImage.Text` requires `RecursiveAI.OneFont` 1.6.0 or later (was 1.4.0). OneFont 1.6.0 shapes Myanmar text differently from 1.4.0.
+- A `font-family` list in SVG text with no available family now uses the generic `serif` family before the `FallbackFamilies`, as an unknown family does in a browser.
 
 ### Fixed
 
@@ -34,6 +42,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `RecursiveAI.OneImage.Pdf`: a soft mask's transfer function (`/TR`) is applied (before it was treated as the identity), and a shading pattern's `/ExtGState` alpha (`ca`, `CA`) and blend mode are applied while the pattern paints.
 - `RecursiveAI.OneImage.Pdf`: a page whose content stream (or a form or image XObject reachable from its resources) named a filter 100,000 times kept the reader busy for minutes, because decoding a chain costs more than linear time and memory in its length. Such a page now fails at once with `ImageLimitException`; real files use one to four filters.
 - APNG: an animation whose frame count times its canvas size exceeds `ImageLimits.MaxTotalPixels` is refused when the `acTL` chunk is read, before any later chunk is parsed.
+- The `font` shorthand was applied as an SVG attribute (`<text font="bold 64 Noto Sans">`); like browsers it is now honored only as a CSS property (`style`, style sheets).
 - Metafile: `EMR_POLYTEXTOUTA`/`W` are read from the offsets of [MS-EMF] (strings after the 32-byte header, so their text and reference points are right); `EMR_SMALLTEXTOUT` with `ETO_OPAQUE` fills its bounds and honors `ETO_CLIPPED`; glyph-index (`ETO_GLYPH_INDEX`) and vertical-advance (`ETO_PDY`) text give the diagnostics the page lists; EMF+ `SetPixelOffsetMode` follows [MS-EMFPLUS] (HighQuality is half-pixel, None is not; they were swapped); `MetafileFontOptions.Substitutions` compares face names ignoring case for EMF, EMF+ and WMF text, as documented; `MaxPlusObjectBytes` also bounds an object held in a single record. A file that ends with `SaveDC` states still open no longer gets balancing `restore` commands appended (a `RestoreDC` beyond the saved states already changed nothing).
 - Graph descriptors (`DescribeGraph`) use lower-case snake_case: `auto_level(sync_channels)`, `adaptive_threshold`, and lower-case enumerated values (`dither=bayer4x4`, `alpha=full`, `quantizer=octree`, `intent=perceptual`, convert and channel values, profile ids such as `srgb#...`). Text that parsed descriptor strings must use the new spelling.
 - `Threshold(level, linear: true)` compares linear-light values with the level as given; before, the level was itself converted to linear light, which matched comparing the sRGB-encoded luminance. Results of `linear: true` thresholds change; the default is unchanged.

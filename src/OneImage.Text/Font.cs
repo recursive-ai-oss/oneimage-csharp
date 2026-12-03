@@ -9,6 +9,7 @@ namespace OneImage.Text;
 public sealed class Font
 {
     private readonly FontMetrics _metrics;
+    private readonly bool _varied;
 
     /// <summary>Creates a font from a family. Same as <see cref="FontFamily.CreateFont(float, FontStyle)"/>.</summary>
     /// <param name="family">The family.</param>
@@ -57,11 +58,60 @@ public sealed class Font
 
     internal FaceEntry Face { get; }
 
+    private Font(Font basis, FaceEntry face, float size)
+    {
+        Family = basis.Family;
+        Size = size;
+        Face = face;
+        Style = basis.Style;
+        _metrics = face.Metrics;
+        _varied = true;
+    }
+
+    /// <summary>Tells whether the face is a variable font.</summary>
+    internal bool IsVariable => Face.Data.Inner.IsVariable;
+
+    /// <summary>Tells whether the face has a variation axis with this tag (false for a font that is not variable).</summary>
+    internal bool HasVariationAxis(string tag)
+    {
+        foreach (global::OneFont.FontAxis axis in Face.Data.Inner.Axes)
+        {
+            if (axis.Tag == tag)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The same font with its variable-font axes set, a later value for a tag winning (axes the font lacks are ignored, values are clamped to the axis range).</summary>
+    internal Font WithVariations(IReadOnlyList<(string Tag, float Value)> settings)
+    {
+        var values = new global::OneFont.FontVariation[settings.Count];
+        for (int i = 0; i < values.Length; i++)
+        {
+            values[i] = new global::OneFont.FontVariation(settings[i].Tag, settings[i].Value);
+        }
+
+        FaceEntry varied = Face.WithVariations(values);
+        return ReferenceEquals(varied, Face) ? this : new Font(this, varied, Size);
+    }
+
     /// <summary>Returns the same face at another size.</summary>
     /// <param name="size">The size in points.</param>
     /// <returns>A new font.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a positive finite number.</exception>
-    public Font WithSize(float size) => new(Family, size, Style);
+    public Font WithSize(float size)
+    {
+        if (!(size > 0) || !float.IsFinite(size))
+        {
+            throw new ArgumentOutOfRangeException(nameof(size), "The font size must be a positive finite number.");
+        }
+
+        // A font whose variable-font axes were set keeps its face.
+        return _varied ? new Font(this, Face, size) : new(Family, size, Style);
+    }
 
     /// <summary>Tells whether the face maps a code point to a glyph.</summary>
     /// <param name="codePoint">A Unicode scalar value.</param>

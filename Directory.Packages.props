@@ -4,8 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- These versions are also the minimums the packages declare, so they are the versions everything is built and tested against:
-         the PDF bridge on OnePDF 1.18.0, Text on OneFont 1.4.0. Raise them together when a newer sister release is adopted. -->
-    <PackageVersion Include="RecursiveAI.OneFont" Version="1.4.0" />
+         the PDF bridge on OnePDF 1.18.0, Text on OneFont 1.6.0. Raise them together when a newer sister release is adopted. -->
+    <PackageVersion Include="RecursiveAI.OneFont" Version="1.6.0" />
     <PackageVersion Include="RecursiveAI.OnePdf" Version="1.18.0" />
     <PackageVersion Include="RecursiveAI.OnePdf.Fonts" Version="1.18.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.2" />

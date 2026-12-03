@@ -108,6 +108,9 @@ internal static class SceneRenderer
             case RImage image:
                 ImageRenderer.Draw(canvas, image, dev, depth, limits);
                 break;
+            case RColorGlyph colorGlyph:
+                ColorGlyphRenderer.Draw(canvas, colorGlyph, dev);
+                break;
             case RLayer layer:
                 if (depth >= limits.MaxLayerDepth)
                 {

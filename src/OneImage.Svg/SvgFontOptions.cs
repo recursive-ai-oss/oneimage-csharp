@@ -67,7 +67,8 @@ public sealed class SvgFontOptions
 
     /// <summary>
     /// Gets the family names tried, in order, for characters the document's own <c>font-family</c> list cannot show, before the generic
-    /// <c>serif</c> family and then any added font. Empty by default.
+    /// <c>serif</c> family and then any added font. Empty by default. A <c>font-family</c> list none of whose families is available uses the
+    /// generic <c>serif</c> family first, then these.
     /// </summary>
     public IList<string> FallbackFamilies => _fallback;
 

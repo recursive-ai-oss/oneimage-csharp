@@ -85,7 +85,8 @@ public sealed class ShapedCluster
             float s = _font.Size / face.UnitsPerEm;
             if (face.Vertical is not { } v)
             {
-                return _font.Metrics.LineHeight * s;
+                // A color font's pictures fill the em square, so a column of them steps by the em; other fonts step by the line height.
+                return face.Bitmaps is not null || face.SvgGlyphs is not null || face.Color is { HasPaintGraphs: true } ? _font.Size : _font.Metrics.LineHeight * s;
             }
 
             int sum = 0;
@@ -129,6 +130,44 @@ public sealed class ShapedCluster
         o = b.Build();
         Volatile.Write(ref _outline, o);
         return o;
+    }
+
+    /// <summary>The font the cluster was shaped in.</summary>
+    internal Font ClusterFont => _font;
+
+    /// <summary>
+    /// Where each glyph of the cluster goes: the glyph id and the matrix that takes its font units (y up) to the same pixel space as
+    /// <see cref="GetOutline"/> (or <see cref="GetUprightOutline()"/> when <paramref name="upright"/>), so a picture or paint graph can be put where the outline would be.
+    /// </summary>
+    internal (int GlyphId, Matrix3x2 Matrix)[] GetGlyphPlacements(bool upright)
+    {
+        FontFace face = _font.Face.Data;
+        float s = _font.Size / face.UnitsPerEm;
+        var result = new (int, Matrix3x2)[_glyphs.Length];
+        int pen = 0;
+        float yAdvance = 0;
+        for (int i = 0; i < _glyphs.Length; i++)
+        {
+            ShapedGlyphRef g = _glyphs[i];
+            if (!upright)
+            {
+                result[i] = (g.GlyphId, new Matrix3x2(s, 0, 0, -s, (pen + g.XOffset) * s, -g.YOffset * s));
+                pen += g.XAdvance;
+                continue;
+            }
+
+            Outline ol = face.GetOutline(g.GlyphId);
+            (float ax, _, float bx, float by) = ol.IsEmpty ? default : ol.TightBox();
+            VerticalOrientationClass cls = VerticalOrientation.Of(_codePoint);
+            float dx = ol.IsEmpty || cls is VerticalOrientationClass.U or VerticalOrientationClass.Tu
+                ? -face.UnitsPerEm * s / 2
+                : (-((bx - ax) * s) / 2) - (ax * s);
+            float down = (face.Vertical is { } v ? v.GetOriginY(g.GlyphId, (int)MathF.Round(by)) : _font.Metrics.Ascender) * s;
+            result[i] = (g.GlyphId, new Matrix3x2(s, 0, 0, -s, dx + (g.XOffset * s), yAdvance + down - (g.YOffset * s)));
+            yAdvance += face.Vertical is { } vm ? vm.GetAdvance(g.GlyphId) * s : 0;
+        }
+
+        return result;
     }
 
     /// <summary>
