@@ -32,7 +32,7 @@ public sealed partial class Canvas
         ArgumentNullException.ThrowIfNull(pen);
         ArgumentNullException.ThrowIfNull(path);
         FillSettings s = FillSettings.Check(antialias, IntersectionRule.NonZero, opacity, blend, composition, linear, transform, Format, clip, clipRule);
-        FillCore(pen.Brush, path.GenerateOutline(pen, PathStrokeExtensions.ToleranceFor(transform)), s);
+        FillCore(pen.Brush, path.GenerateOutlineFor(pen, transform, Width, Height), s);
     }
 
     /// <summary>Strokes <paramref name="path"/> with a solid pen of one color and width; see <c>Draw(Pen, Path, ...)</c>. Joins are miter (limit 4), ends are butt.</summary>

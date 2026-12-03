@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 namespace OneImage;
 
 /// <summary>
@@ -8,15 +9,19 @@ internal sealed class ToneCurve
 {
     private readonly float[]? _table;
 
+    // True when _table is sampled at evenly spaced square roots of the input (see Tabulate).
+    private readonly bool _sqrtIndexed;
+
     // Parametric form: x >= D ? (A*x + B)^G + E : C*x + F. Covers ICC parametric types 0..4.
     private readonly double _g, _a, _b, _c, _d, _e, _f;
 
     // When set, evaluates the inverse of the parametric function above.
     private bool _inverse;
 
-    private ToneCurve(float[]? table, double g, double a, double b, double c, double d, double e, double f)
+    private ToneCurve(float[]? table, double g, double a, double b, double c, double d, double e, double f, bool sqrtIndexed = false)
     {
         _table = table;
+        _sqrtIndexed = sqrtIndexed;
         _g = g;
         _a = a;
         _b = b;
@@ -57,7 +62,11 @@ internal sealed class ToneCurve
         }
     }
 
-    /// <summary>Samples an analytic curve into a 16385-entry table so it evaluates with one interpolation; tables and identities are returned as they are.</summary>
+    /// <summary>
+    /// Samples an analytic curve into a 16385-entry table so it evaluates with one interpolation; tables and identities are returned as they are.
+    /// An inverse pure power curve (the encoding side of a gamma profile, with no linear segment) is infinitely steep at zero, where evenly spaced samples of the input
+    /// would be several 8-bit steps off between the first two entries, so its table is sampled at evenly spaced square roots instead.
+    /// </summary>
     public ToneCurve Tabulate()
     {
         if (_table != null || IsIdentity)
@@ -67,6 +76,17 @@ internal sealed class ToneCurve
 
         const int N = 16384;
         var t = new float[N + 1];
+        if (_inverse && double.IsNegativeInfinity(_d))
+        {
+            for (int i = 0; i <= N; i++)
+            {
+                double r = (double)i / N;
+                t[i] = Eval((float)(r * r));
+            }
+
+            return new ToneCurve(t, 1, 1, 0, 0, 0, 0, 0, sqrtIndexed: true);
+        }
+
         for (int i = 0; i <= N; i++)
         {
             t[i] = Eval((float)i / N);
@@ -75,6 +95,7 @@ internal sealed class ToneCurve
         return new ToneCurve(t, 1, 1, 0, 0, 0, 0, 0);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public float Eval(float x)
     {
         if (_table != null)
@@ -89,7 +110,7 @@ internal sealed class ToneCurve
                 return _table[^1];
             }
 
-            float pos = x * (_table.Length - 1);
+            float pos = (_sqrtIndexed ? MathF.Sqrt(x) : x) * (_table.Length - 1);
             int i = (int)pos;
             float t = pos - i;
             return _table[i] + ((_table[i + 1] - _table[i]) * t);
@@ -145,6 +166,7 @@ internal sealed class ToneCurve
         return inv;
     }
 
+[MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private float EvalInverse(float y)
     {
         // Inverse of the power segment is x = ((y - e)^(1/g) - b) / a; the linear segment inverts to x = (y - f) / c.

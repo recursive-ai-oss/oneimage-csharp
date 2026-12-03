@@ -16,9 +16,10 @@ public sealed partial class Image
     /// model of <paramref name="profile"/>, the sample type of the source (Lab is always 32-bit float) and the same alpha mode; the
     /// embedded profile of the result is <paramref name="profile"/>. Alpha is not touched; premultiplied color is un-multiplied
     /// for the conversion and multiplied back. Out-of-gamut colors clip to the destination range in 8- and 16-bit output
-    /// (float output is not clamped). 8- and 16-bit data converts through a precomputed 33-point (RGB), 17-point (CMYK) or
+    /// (float output is not clamped). 8- and 16-bit data converts through a precomputed 49-point (RGB), 17-point (CMYK) or
     /// 1024-point (gray) lookup grid with tetrahedral interpolation, or tabulated curves and a matrix for matrix profiles;
-    /// float data uses exact math. Rounding to integers is half up. The result is identical on every hardware path.
+    /// float data uses exact math. Profile lookup tables are evaluated with trilinear interpolation in both paths, and 8-bit results
+    /// stay within two steps of the exact result. Rounding to integers is half up. The result is identical on every hardware path.
     /// </summary>
     /// <param name="profile">The destination profile.</param>
     /// <param name="intent">The rendering intent. The default is relative colorimetric.</param>

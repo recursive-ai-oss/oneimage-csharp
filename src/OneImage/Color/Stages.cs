@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using OneImage.Kernels;
 
 namespace OneImage;
@@ -35,6 +36,7 @@ internal sealed class CurveStage : Stage
     /// <summary>Returns a stage whose analytic curves are replaced by 16385-entry tables (linear interpolation), the form used for 8- and 16-bit buffers.</summary>
     public CurveStage Tabulated() => new(_curves.Select(c => c.Tabulate()).ToArray());
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public override void Apply(ReadOnlySpan<float> src, Span<float> dst, int n)
     {
         int ch = _curves.Length;
@@ -98,6 +100,7 @@ internal sealed class MatrixStage : Stage
         return new MatrixStage(m, o);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public override void Apply(ReadOnlySpan<float> src, Span<float> dst, int n)
     {
         float[] f = _f;
@@ -138,6 +141,7 @@ internal sealed class ScaleStage : Stage
 
     public MatrixStage ToMatrix() => new([Scale[0], 0, 0, 0, Scale[1], 0, 0, 0, Scale[2]], Offset);
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public override void Apply(ReadOnlySpan<float> src, Span<float> dst, int n)
     {
         int ch = _s.Length;
@@ -151,7 +155,7 @@ internal sealed class ScaleStage : Stage
     }
 }
 
-/// <summary>A lookup grid (CLUT) stage.</summary>
+/// <summary>A lookup grid (CLUT) stage, evaluated with trilinear interpolation over the last three axes (first axis linear).</summary>
 internal sealed class GridStage : Stage
 {
     private readonly Grid _grid;
@@ -162,7 +166,8 @@ internal sealed class GridStage : Stage
         _grid = grid;
     }
 
-    public override void Apply(ReadOnlySpan<float> src, Span<float> dst, int n) => GridKernel.Eval(_grid, src, dst, n);
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public override void Apply(ReadOnlySpan<float> src, Span<float> dst, int n) => GridKernel.Eval(_grid, src, dst, n, trilinear: true);
 }
 
 /// <summary>PCS conversions between real XYZ (D50, Y of white = 1) and L*a*b* (L 0..100, a and b natural units).</summary>
@@ -173,6 +178,7 @@ internal sealed class XyzToLabStage : Stage
     {
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public override void Apply(ReadOnlySpan<float> src, Span<float> dst, int n)
     {
         for (int i = 0; i < n; i++)
@@ -198,6 +204,7 @@ internal sealed class LabToXyzStage : Stage
     {
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public override void Apply(ReadOnlySpan<float> src, Span<float> dst, int n)
     {
         for (int i = 0; i < n; i++)
@@ -227,6 +234,7 @@ internal sealed class GrayToXyzStage : Stage
     {
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public override void Apply(ReadOnlySpan<float> src, Span<float> dst, int n)
     {
         for (int i = 0; i < n; i++)
@@ -247,6 +255,7 @@ internal sealed class XyzToGrayStage : Stage
     {
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public override void Apply(ReadOnlySpan<float> src, Span<float> dst, int n)
     {
         for (int i = 0; i < n; i++)
@@ -264,6 +273,7 @@ internal sealed class ClampStage : Stage
     {
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public override void Apply(ReadOnlySpan<float> src, Span<float> dst, int n)
     {
         int total = n * In;

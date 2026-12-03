@@ -46,10 +46,19 @@ internal sealed class StrokeBuilder : IDashSink
     private int _vn, _cn;
     private bool _pendingMove;
     private bool _overlaps;
+    private bool _overlapsWhole;
 
     private double[] _pts = new double[64];
     private double[] _ux = new double[32], _uy = new double[32], _len = new double[32];
     private double[] _rev = new double[64];
+    private double[] _run = new double[64];
+
+    // Counting mode: the same walk, but only the outline's size and its overlap flag are kept (no verbs or coordinates).
+    private bool _countOnly;
+
+    // Culling mode: only the parts of the stroke within reach of this box (path units) are built; see CullFigure.
+    private bool _culling;
+    private double _cullX0, _cullY0, _cullX1, _cullY1;
 
     private StrokeBuilder(double width, StrokeJoin join, StrokeCap cap, double miterLimit, double tolerance)
     {
@@ -60,8 +69,16 @@ internal sealed class StrokeBuilder : IDashSink
         _flatSagitta = tolerance * 0.1;
     }
 
-    /// <summary>Builds the outline. <paramref name="width"/> 0 gives an empty path. Overlapping outlines of more than <paramref name="mergeVerbs"/> verbs are left unmerged and flagged.</summary>
-    public static Path Build(Path path, double width, StrokeJoin join, StrokeCap cap, double miterLimit, ReadOnlySpan<float> dash, double dashOffset, double tolerance, int mergeVerbs = MaxMergeVerbs)
+    /// <summary>
+    /// Builds the outline. <paramref name="width"/> 0 gives an empty path. Overlapping outlines of more than <paramref name="mergeVerbs"/> verbs are left unmerged and flagged.
+    /// <para>
+    /// <paramref name="cull"/> is a box in path units that is the only place the outline will be looked at (the image, seen through the
+    /// inverse of the drawing transform). A long outline is then built only where it comes within reach of the box: the stretches of the
+    /// path that do not are left out, and what remains is the same geometry inside the box. The decision between merging and flagging
+    /// is still taken on the size of the whole outline, so the pixels inside the box do not depend on whether it was given.
+    /// </para>
+    /// </summary>
+    public static Path Build(Path path, double width, StrokeJoin join, StrokeCap cap, double miterLimit, ReadOnlySpan<float> dash, double dashOffset, double tolerance, int mergeVerbs = MaxMergeVerbs, (double X0, double Y0, double X1, double Y1)? cull = null)
     {
         if (!(width > 0) || path.IsEmpty)
         {
@@ -70,22 +87,33 @@ internal sealed class StrokeBuilder : IDashSink
 
         var b = new StrokeBuilder(width, join, cap, miterLimit, tolerance);
         FlatPath flat = Flattener.Flatten(path, Matrix3x2.Identity, tolerance, null);
-        DashSplitter? dasher = dash.Length > 0 ? new DashSplitter(dash, dashOffset) : null;
-        int begin = 0;
-        for (int f = 0; f < flat.FigureCount; f++)
-        {
-            int end = flat.Ends[f];
-            int n = end - begin;
-            if (n > 0)
-            {
-                b.Figure(flat.Xy.AsSpan(2 * begin, 2 * n), n, flat.Closed[f], dasher);
-            }
 
-            begin = end;
+        // A short path is built whole. For a long one, a first pass without storage gives the size and overlap flag of the whole
+        // outline; only an outline that will not be merged exactly can be cut down to the box.
+        bool culled = false;
+        if (cull is { } box && dash.Length == 0 && flat.PointCount >= MinCullPoints && box.X0 <= box.X1 && box.Y0 <= box.Y1 && double.IsFinite(box.X0 + box.Y0 + box.X1 + box.Y1))
+        {
+            var counter = new StrokeBuilder(width, join, cap, miterLimit, tolerance) { _countOnly = true };
+            counter.Figures(flat, null);
+            if (counter._vn > mergeVerbs)
+            {
+                culled = true;
+                b._overlapsWhole = counter._overlaps;
+                b._culling = true;
+                double reach = (b._r * Math.Max(miterLimit, 16)) + (8 * tolerance);
+                b._cullX0 = box.X0 - reach;
+                b._cullY0 = box.Y0 - reach;
+                b._cullX1 = box.X1 + reach;
+                b._cullY1 = box.Y1 + reach;
+            }
         }
 
+        DashSplitter? dasher = dash.Length > 0 ? new DashSplitter(dash, dashOffset) : null;
+        b.Figures(flat, dasher);
+
         var outline = new Path(b._verbs.AsSpan(0, b._vn).ToArray(), b._coords.AsSpan(0, b._cn).ToArray());
-        if (!b._overlaps)
+        bool overlaps = culled ? b._overlapsWhole : b._overlaps;
+        if (!overlaps)
         {
             return outline;
         }
@@ -93,7 +121,25 @@ internal sealed class StrokeBuilder : IDashSink
         // A union of up to a few thousand contours is cheap and exact. Beyond that its cost grows with the number of crossings, which
         // for a long path that keeps doubling back is many times the number of contours (a plotted line drawn as a fine staircase
         // has hundreds of thousands), so the outline is left as it is, flagged to take its coverage from the union at pixel level.
-        return b._vn <= mergeVerbs ? outline.Resolve(IntersectionRule.NonZero, (float)tolerance) : new Path(outline.Verbs, outline.Coords, unionCoverage: true);
+        return culled || b._vn > mergeVerbs ? new Path(outline.Verbs, outline.Coords, unionCoverage: true) : outline.Resolve(IntersectionRule.NonZero, (float)tolerance);
+    }
+
+    private const int MinCullPoints = 512;
+
+    private void Figures(FlatPath flat, DashSplitter? dasher)
+    {
+        int begin = 0;
+        for (int f = 0; f < flat.FigureCount; f++)
+        {
+            int end = flat.Ends[f];
+            int n = end - begin;
+            if (n > 0)
+            {
+                Figure(flat.Xy.AsSpan(2 * begin, 2 * n), n, flat.Closed[f], dasher);
+            }
+
+            begin = end;
+        }
     }
 
     void IDashSink.Dash(double[] xy, int count, bool closed, double dirX, double dirY)
@@ -130,12 +176,91 @@ internal sealed class StrokeBuilder : IDashSink
 
         if (dasher == null)
         {
+            if (_culling)
+            {
+                CullFigure(p, n, closed);
+                return;
+            }
+
             Contour(p, n, closed, false, 1, 0);
         }
         else
         {
             dasher.Split(p, n, closed, this);
         }
+    }
+
+    // Strokes only the stretches of a figure that come within reach of the culling box: a segment is near when its bounding box meets
+    // the box grown by the longest reach of a join or cap. Each run of near segments becomes an open stroke of its own. The ends of a
+    // run lie outside the grown box, so the caps and the joins that were dropped are all further from the box than they reach, and
+    // what lies inside it (the same joins, the same edges) is exactly that of the whole figure. A closed figure with some far
+    // segment is opened after that segment.
+    private void CullFigure(double[] p, int n, bool closed)
+    {
+        int segs = closed ? n : n - 1;
+        int start = 0;
+        if (closed)
+        {
+            int far = -1;
+            for (int i = 0; i < segs; i++)
+            {
+                if (!Near(p, n, i))
+                {
+                    far = i;
+                    break;
+                }
+            }
+
+            if (far < 0)
+            {
+                Contour(p, n, true, false, 1, 0);
+                return;
+            }
+
+            start = far + 1;
+        }
+
+        int count = 0;
+        for (int k = 0; k < segs; k++)
+        {
+            int i = (start + k) % n;
+            if (Near(p, n, i))
+            {
+                int j = (i + 1) % n;
+                if (count == 0)
+                {
+                    _run[0] = p[2 * i];
+                    _run[1] = p[(2 * i) + 1];
+                    count = 1;
+                }
+
+                if (2 * (count + 1) > _run.Length)
+                {
+                    Array.Resize(ref _run, _run.Length * 2);
+                }
+
+                _run[2 * count] = p[2 * j];
+                _run[(2 * count) + 1] = p[(2 * j) + 1];
+                count++;
+            }
+            else if (count > 0)
+            {
+                Contour(_run, count, false, false, 1, 0);
+                count = 0;
+            }
+        }
+
+        if (count > 0)
+        {
+            Contour(_run, count, false, false, 1, 0);
+        }
+    }
+
+    private bool Near(double[] p, int n, int i)
+    {
+        int j = (i + 1) % n;
+        double x0 = p[2 * i], y0 = p[(2 * i) + 1], x1 = p[2 * j], y1 = p[(2 * j) + 1];
+        return Math.Max(x0, x1) >= _cullX0 && Math.Min(x0, x1) <= _cullX1 && Math.Max(y0, y1) >= _cullY0 && Math.Min(y0, y1) <= _cullY1;
     }
 
     // Removes repeated points (and, for a closed figure, a last point equal to the first). Returns the new count.
@@ -414,6 +539,12 @@ internal sealed class StrokeBuilder : IDashSink
             Add(1, 2);
         }
 
+        if (_countOnly)
+        {
+            _cn += 2;
+            return;
+        }
+
         _coords[_cn++] = (float)x;
         _coords[_cn++] = (float)y;
     }
@@ -421,6 +552,12 @@ internal sealed class StrokeBuilder : IDashSink
     private void Cubic(double x1, double y1, double x2, double y2, double x3, double y3)
     {
         Add(3, 6);
+        if (_countOnly)
+        {
+            _cn += 6;
+            return;
+        }
+
         _coords[_cn++] = (float)x1;
         _coords[_cn++] = (float)y1;
         _coords[_cn++] = (float)x2;
@@ -436,6 +573,12 @@ internal sealed class StrokeBuilder : IDashSink
         if (_vn >= MaxVerbs || _cn + coords > MaxCoords)
         {
             throw new ImageLimitException("The stroke outline has too many segments.");
+        }
+
+        if (_countOnly)
+        {
+            _vn++;
+            return;
         }
 
         if (_vn == _verbs.Length)
