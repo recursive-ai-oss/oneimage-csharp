@@ -19,6 +19,7 @@ public sealed class PathBuilder
     private Vector2 _current;
     private Vector2 _start;
     private bool _open;
+    private bool _unionCoverage;
 
     /// <summary>Gets the current point: where the next segment starts.</summary>
     public Vector2 CurrentPoint => _current;
@@ -251,6 +252,7 @@ public sealed class PathBuilder
             _coordCount += path.Coords.Length;
             _open = false;
             _current = _start = Vector2.Zero;
+            _unionCoverage |= path.UnionCoverage;
         }
 
         return this;
@@ -264,6 +266,7 @@ public sealed class PathBuilder
         _coordCount = 0;
         _current = _start = Vector2.Zero;
         _open = false;
+        _unionCoverage = false;
         return this;
     }
 
@@ -279,7 +282,7 @@ public sealed class PathBuilder
             cc -= 2;
         }
 
-        return vc == 0 ? Path.Empty : new Path(_verbs.AsSpan(0, vc).ToArray(), _coords.AsSpan(0, cc).ToArray());
+        return vc == 0 ? Path.Empty : new Path(_verbs.AsSpan(0, vc).ToArray(), _coords.AsSpan(0, cc).ToArray(), _unionCoverage);
     }
 
     private static void CheckFinite(float a, float b)

@@ -16,8 +16,10 @@ namespace OneImage.Drawing;
 /// <para>
 /// The rasterizer adds the partial coverage of overlapping contours at an edge pixel, so where contours lie on top of each
 /// other along an edge (a path that doubles back on itself, a two-point closed figure, a cusp) the edge would come out too
-/// dark. Such an outline is merged into a union (<c>Path.Resolve</c>) so that overlaps count once.
-/// Everything else keeps the cheap outline.
+/// dark. Such an outline is merged into a union (<c>Path.Resolve</c>) so that overlaps count once. A very long one is not merged,
+/// because the union's cost follows the number of crossings, which for a path that keeps doubling back in small steps is far
+/// more than the number of contours; it is flagged (<c>Path.UnionCoverage</c>) and the rasterizer takes the union at pixel
+/// level. Everything else keeps the cheap outline.
 /// </para>
 /// </summary>
 internal sealed class StrokeBuilder : IDashSink
@@ -30,8 +32,8 @@ internal sealed class StrokeBuilder : IDashSink
     // Turns sharper than this (cosine of the angle between directions) put the two edges of the stroke on top of each other.
     private const double HairpinDot = -0.99;
 
-    // Outlines longer than this are left as they are (merging them would cost more than the pixels at the doubled edges are worth).
-    private const int MaxMergeVerbs = 1 << 20;
+    // Overlapping outlines with more verbs than this are not merged into a union (see Build).
+    private const int MaxMergeVerbs = 1 << 12;
 
     private readonly double _r;
     private readonly StrokeJoin _join;
@@ -58,8 +60,8 @@ internal sealed class StrokeBuilder : IDashSink
         _flatSagitta = tolerance * 0.1;
     }
 
-    /// <summary>Builds the outline. <paramref name="width"/> 0 gives an empty path.</summary>
-    public static Path Build(Path path, double width, StrokeJoin join, StrokeCap cap, double miterLimit, ReadOnlySpan<float> dash, double dashOffset, double tolerance)
+    /// <summary>Builds the outline. <paramref name="width"/> 0 gives an empty path. Overlapping outlines of more than <paramref name="mergeVerbs"/> verbs are left unmerged and flagged.</summary>
+    public static Path Build(Path path, double width, StrokeJoin join, StrokeCap cap, double miterLimit, ReadOnlySpan<float> dash, double dashOffset, double tolerance, int mergeVerbs = MaxMergeVerbs)
     {
         if (!(width > 0) || path.IsEmpty)
         {
@@ -83,7 +85,15 @@ internal sealed class StrokeBuilder : IDashSink
         }
 
         var outline = new Path(b._verbs.AsSpan(0, b._vn).ToArray(), b._coords.AsSpan(0, b._cn).ToArray());
-        return b._overlaps && b._vn <= MaxMergeVerbs ? outline.Resolve(IntersectionRule.NonZero, (float)tolerance) : outline;
+        if (!b._overlaps)
+        {
+            return outline;
+        }
+
+        // A union of up to a few thousand contours is cheap and exact. Beyond that its cost grows with the number of crossings, which
+        // for a long path that keeps doubling back is many times the number of contours (a plotted line drawn as a fine staircase
+        // has hundreds of thousands), so the outline is left as it is, flagged to take its coverage from the union at pixel level.
+        return b._vn <= mergeVerbs ? outline.Resolve(IntersectionRule.NonZero, (float)tolerance) : new Path(outline.Verbs, outline.Coords, unionCoverage: true);
     }
 
     void IDashSink.Dash(double[] xy, int count, bool closed, double dirX, double dirY)

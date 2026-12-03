@@ -69,6 +69,13 @@ internal sealed class RasterScratch
         }
     }
 
+    // Sub-scanline samples of a union-coverage tile (see TileRasterizer.UnionAntialiased): the edges that touch each pixel row,
+    // and the crossings of one sub-scanline.
+    public int[] UnionRowStart = new int[Tile.Size + 2];
+    public int[] UnionEntries = [];
+    public float[] UnionX = new float[64];
+    public int[] UnionDir = new int[64];
+
     public readonly record struct Crossing(int Row, float X, int Dir);
 }
 
@@ -87,7 +94,7 @@ internal sealed class RasterScratch
 /// scanline's edge crossings counted by the chosen rule; the result is 0 or 1.
 /// </para>
 /// </summary>
-internal static class TileRasterizer
+internal static partial class TileRasterizer
 {
     private const float Snap = 1f / 1024f;
     private static readonly CrossingComparer Comparer = new();
@@ -99,6 +106,11 @@ internal static class TileRasterizer
         if (items.Length == 0)
         {
             return false;
+        }
+
+        if (antialias && rule == IntersectionRule.NonZero && raster.UnionCoverage)
+        {
+            return UnionAntialiased(raster.Edges, items, tx << Tile.Shift, ty << Tile.Shift, tw, th, s);
         }
 
         return antialias ? Antialiased(raster.Edges, items, tx << Tile.Shift, ty << Tile.Shift, tw, th, s, rule) : Aliased(raster.Edges, items, tx << Tile.Shift, ty << Tile.Shift, tw, th, s, rule);

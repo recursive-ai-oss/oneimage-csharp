@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Stroking a long path that keeps doubling back on itself in small steps (a plotted line digitized as a fine staircase, a curve drawn there and back) took time and memory far beyond its size: the stroke outline is merged into a union so that overlapping contours count once, and the union's cost follows the number of crossings between the contours, which here is tens of times their number. A 6,000-point staircase took 16 s and 420 MB, one of 12,000 points 40 s and 1 GB, and a page of a real file 118 s and 4 GB. Overlapping stroke outlines of more than 4,096 commands are no longer merged; the rasterizer takes the union at pixel level instead, from 16 sub-scanlines per pixel row with the exact horizontal extent of each non-zero stretch, so the work follows the edges, not the overlaps. The same files now draw in well under a second in a few tens of megabytes. Coverage differs from the exact union by at most 1/16 of a pixel in the height of near-horizontal edges (a few levels of 255); shorter strokes are merged exactly as before and draw the same pixels.
+
 ## [1.11.2] - 2026-11-23
 
 ### Added
