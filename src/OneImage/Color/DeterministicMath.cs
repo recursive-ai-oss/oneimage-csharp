@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 namespace OneImage;
 
 /// <summary>
@@ -236,6 +237,7 @@ internal static class DeterministicMath
     }
 
     // |x|^y for finite nonzero x, finite nonzero y: hi + lo with the power of two folded in.
+[MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void PowCore(double x, double y, out double hi, out double lo)
     {
         DD t = Mul(Log2(x), y);
@@ -302,6 +304,7 @@ internal static class DeterministicMath
     }
 
     // log2 of a finite positive double as hi + lo (about 2^-66 absolute error).
+[MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static DD Log2(double x)
     {
         long bits = BitConverter.DoubleToInt64Bits(x);
@@ -344,6 +347,7 @@ internal static class DeterministicMath
     }
 
     // Cube root of a finite positive double as hi + lo (about 2^-100 relative error).
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void CbrtCore(double x, out double hi, out double lo)
     {
         long bits = BitConverter.DoubleToInt64Bits(x);

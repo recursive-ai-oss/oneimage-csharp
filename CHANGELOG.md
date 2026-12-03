@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Color conversion through table-based ICC profiles (lut8, lut16, lutAToB/lutBToA, RGB and CMYK) is more accurate in 8- and 16-bit data and agrees with LittleCMS to within two steps on the test profiles, where it was 3 to 9 steps off near the edge of the gamut. Profile lookup tables are now evaluated with trilinear interpolation (before: tetrahedral), the RGB lookup grid has 49 points per axis (before 33), and the black point of a version 4 CMYK output profile is found through a round trip that includes the fixed version 4 perceptual black point, which moves the black point compensation of conversions from such profiles slightly. Float conversions through lookup tables change by a few thousandths because of the interpolation. Converting into a pure power-curve profile (for example gamma 2.4) is exact near black; its tabulated encoding curve was up to two steps off there, and its table is now sampled at evenly spaced square roots.
+- Converting half-float pixels to 16 bits rounded values such as 0.501953125 up by one step (32896 where half up of the exact product is 32895), because the product with 65535 was formed in single precision. The product is now formed in double precision for half-float sources; other 16-bit results are unchanged.
+
 ## [1.11.3] - 2026-12-03
 
 ### Fixed

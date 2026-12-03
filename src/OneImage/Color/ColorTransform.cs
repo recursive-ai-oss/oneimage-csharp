@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Buffers;
 using System.Collections.Concurrent;
 using OneImage.Kernels;
@@ -63,6 +64,7 @@ internal sealed class StagePipeline
         return new StagePipeline(list, In);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void Run(ReadOnlySpan<float> src, Span<float> dst, int n)
     {
         if (_stages.Length == 0)
@@ -291,6 +293,14 @@ internal sealed class ColorTransform
         {
             // Output CMYK: push Lab black through the table so the ink limit decides how dark it can get.
             var stages = new List<Stage> { new LabToXyzStage() };
+            if (p.VersionMajor >= 4)
+            {
+                // The round trip is itself a perceptual conversion into this profile, which brings the fixed version 4 black point.
+                double[] wh = [Pcs.D50X, Pcs.D50Y, Pcs.D50Z];
+                double[] vb = [0.00336, 0.0034731, 0.00287];
+                stages.Add(new ScaleStage([(vb[0] - wh[0]) / -wh[0], (vb[1] - wh[1]) / -wh[1], (vb[2] - wh[2]) / -wh[2]], [vb[0], vb[1], vb[2]]));
+            }
+
             stages.AddRange(p.BuildFromPcs(RenderingIntent.Perceptual));
             var toDev = new StagePipeline(stages, 3);
             Span<float> lab = stackalloc float[3];
@@ -314,45 +324,64 @@ internal sealed class ColorTransform
         return [xyz[0], xyz[1], xyz[2]];
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static Grid Bake(StagePipeline exact)
     {
         int ins = exact.In;
-        int points = ins switch { 1 => 1024, 3 => 33, _ => 17 };
+        int points = ins switch { 1 => 1024, 3 => 49, _ => 17 };
         var grid = new Grid(ins, points, exact.Out);
         const int Batch = 4096;
-        float[] input = new float[Batch * ins];
-        float[] output = new float[Batch * exact.Out];
-        int[] idx = new int[4];
         int total = grid.Entries;
-        for (int start = 0; start < total; start += Batch)
+        int batches = (total + Batch - 1) / Batch;
+
+        // Every node is an independent exact evaluation written to its own slot, so the batches run in parallel with the same bytes
+        // as one thread; building the grid is most of the first conversion with a table profile.
+        int degree = OperatingSystem.IsBrowser() ? 1 : Math.Min(4, Environment.ProcessorCount);
+        if (degree <= 1 || batches < 2)
         {
-            int n = Math.Min(Batch, total - start);
-            for (int e = 0; e < n; e++)
+            for (int b = 0; b < batches; b++)
             {
-                int rem = start + e;
-                for (int a = ins - 1; a >= 0; a--)
-                {
-                    idx[a] = rem % points;
-                    rem /= points;
-                }
-
-                for (int a = 0; a < ins; a++)
-                {
-                    input[(e * ins) + a] = idx[a] / (float)(points - 1);
-                }
+                BakeBatch(exact, grid, points, b * Batch, Math.Min(Batch, total - (b * Batch)));
             }
-
-            exact.Run(input, output, n);
-            for (int e = 0; e < n; e++)
-            {
-                for (int c = 0; c < exact.Out; c++)
-                {
-                    grid.Data[((start + e) * 4) + c] = output[(e * exact.Out) + c];
-                }
-            }
+        }
+        else
+        {
+            Parallel.For(0, batches, new ParallelOptions { MaxDegreeOfParallelism = degree }, b => BakeBatch(exact, grid, points, b * Batch, Math.Min(Batch, total - (b * Batch))));
         }
 
         return grid;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static void BakeBatch(StagePipeline exact, Grid grid, int points, int start, int n)
+    {
+        int ins = exact.In;
+        float[] input = new float[n * ins];
+        float[] output = new float[n * exact.Out];
+        Span<int> idx = stackalloc int[4];
+        for (int e = 0; e < n; e++)
+        {
+            int rem = start + e;
+            for (int a = ins - 1; a >= 0; a--)
+            {
+                idx[a] = rem % points;
+                rem /= points;
+            }
+
+            for (int a = 0; a < ins; a++)
+            {
+                input[(e * ins) + a] = idx[a] / (float)(points - 1);
+            }
+        }
+
+        exact.Run(input, output, n);
+        for (int e = 0; e < n; e++)
+        {
+            for (int c = 0; c < exact.Out; c++)
+            {
+                grid.Data[((start + e) * 4) + c] = output[(e * exact.Out) + c];
+            }
+        }
     }
 
     /// <summary>Converts color channel values (no alpha), exactly. Inputs are normalized device values; Lab uses natural units.</summary>

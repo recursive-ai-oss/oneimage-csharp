@@ -82,7 +82,8 @@ internal static class GridKernel
     /// four inputs interpolate the first axis linearly between two tetrahedral lookups over the other three; one input is linear.
     /// All arithmetic is plain IEEE float multiply/add in a fixed order, so results are identical on every hardware path.
     /// </summary>
-    public static void Eval(Grid grid, ReadOnlySpan<float> src, Span<float> dst, int count)
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static void Eval(Grid grid, ReadOnlySpan<float> src, Span<float> dst, int count, bool trilinear = false)
     {
         int ins = grid.Inputs;
         int outs = grid.Outputs;
@@ -99,10 +100,10 @@ internal static class GridKernel
             switch (ins)
             {
                 case 3:
-                    v = Tetra(grid, ref data, 0, src[p * 3], src[(p * 3) + 1], src[(p * 3) + 2]);
+                    v = Tetra(grid, ref data, 0, src[p * 3], src[(p * 3) + 1], src[(p * 3) + 2], trilinear);
                     break;
                 case 4:
-                    v = Eval4(grid, ref data, src[p * 4], src[(p * 4) + 1], src[(p * 4) + 2], src[(p * 4) + 3]);
+                    v = Eval4(grid, ref data, src[p * 4], src[(p * 4) + 1], src[(p * 4) + 2], src[(p * 4) + 3], trilinear);
                     break;
                 default:
                     v = Eval1(grid, ref data, src[p]);
@@ -150,17 +151,21 @@ internal static class GridKernel
         return a + ((b - a) * Vector128.Create(f));
     }
 
-    private static Vector128<float> Eval4(Grid g, ref float data, float c, float m, float y, float k)
+    private static Vector128<float> Eval4(Grid g, ref float data, float c, float m, float y, float k, bool trilinear)
     {
         Locate(c, g.Dims[0], out int i, out float f);
         int stride = g.Dims[1] * g.Dims[2] * g.Dims[3];
-        Vector128<float> a = Tetra(g, ref data, i * stride, m, y, k);
-        Vector128<float> b = Tetra(g, ref data, (i + 1) * stride, m, y, k);
+        Vector128<float> a = Tetra(g, ref data, i * stride, m, y, k, trilinear);
+        Vector128<float> b = Tetra(g, ref data, (i + 1) * stride, m, y, k, trilinear);
         return a + ((b - a) * Vector128.Create(f));
     }
 
-    /// <summary>Tetrahedral interpolation over the last three axes of the grid, starting at entry <paramref name="baseEntry"/>.</summary>
-    private static Vector128<float> Tetra(Grid g, ref float data, int baseEntry, float x, float y, float z)
+    /// <summary>
+    /// Interpolates over the last three axes of the grid, starting at entry <paramref name="baseEntry"/>: tetrahedral (four nodes, the
+    /// default for baked grids) or trilinear (eight nodes, the form profile tables are evaluated with).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static Vector128<float> Tetra(Grid g, ref float data, int baseEntry, float x, float y, float z, bool trilinear)
     {
         int[] dims = g.Dims;
         int d1 = dims[dims.Length - 3];
@@ -169,6 +174,24 @@ internal static class GridKernel
         Locate(x, d1, out int ix, out float fx);
         Locate(y, d2, out int iy, out float fy);
         Locate(z, d3, out int iz, out float fz);
+        if (trilinear)
+        {
+            int tx = d2 * d3, ty = d3;
+            int t0 = baseEntry + (ix * tx) + (iy * ty) + iz;
+            Vector128<float> vx = Vector128.Create(fx), vy = Vector128.Create(fy), vz = Vector128.Create(fz);
+            Vector128<float> a000 = Load(ref data, t0), a001 = Load(ref data, t0 + 1);
+            Vector128<float> a010 = Load(ref data, t0 + ty), a011 = Load(ref data, t0 + ty + 1);
+            Vector128<float> a100 = Load(ref data, t0 + tx), a101 = Load(ref data, t0 + tx + 1);
+            Vector128<float> a110 = Load(ref data, t0 + tx + ty), a111 = Load(ref data, t0 + tx + ty + 1);
+            Vector128<float> b00 = a000 + ((a001 - a000) * vz);
+            Vector128<float> b01 = a010 + ((a011 - a010) * vz);
+            Vector128<float> b10 = a100 + ((a101 - a100) * vz);
+            Vector128<float> b11 = a110 + ((a111 - a110) * vz);
+            Vector128<float> e0 = b00 + ((b01 - b00) * vy);
+            Vector128<float> e1 = b10 + ((b11 - b10) * vy);
+            return e0 + ((e1 - e0) * vx);
+        }
+
         int sx = d2 * d3;
         int sy = d3;
         int o = baseEntry + (ix * sx) + (iy * sy) + iz;

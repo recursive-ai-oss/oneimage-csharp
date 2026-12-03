@@ -54,7 +54,20 @@ internal static class ConvertKernel
         {
             Unpack(src, sourceFormat.Sample, sbuf.AsSpan(0, width * sch));
             ConvertFloats(sbuf, sourceFormat, dbuf, destinationFormat, width);
-            Pack(dbuf.AsSpan(0, width * dch), destinationFormat.Sample, dst);
+            if (destinationFormat.Sample == SampleType.U16 && sourceFormat.Sample == SampleType.F16)
+            {
+                // Half-float pixels round the exact product, as documented. (Single-precision pixels keep the float product: the operations
+                // that end in a 16-bit conversion, such as linear-light blur and resize, have their results pinned to it.)
+                Span<ushort> u16 = SpanCast.As<ushort>(dst);
+                for (int i = 0; i < width * dch; i++)
+                {
+                    u16[i] = FloatToU16(dbuf[i]);
+                }
+            }
+            else
+            {
+                Pack(dbuf.AsSpan(0, width * dch), destinationFormat.Sample, dst);
+            }
         }
         finally
         {
@@ -94,6 +107,18 @@ internal static class ConvertKernel
                 SpanCast.As<float>(src)[..dst.Length].CopyTo(dst);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Rounds a unit-range value to 16 bits, half up, clamped; NaN becomes 0. The product with 65535 is formed in double: in float it
+    /// needs more than 24 bits above 0.5 and rounds to even before the half is added, which moved exact values such as
+    /// 0.501953125 (257/512, a half-float) up by one step. Used when converting half-float pixels to 16 bits; every other 16-bit
+    /// store keeps <see cref="Pack"/>.
+    /// </summary>
+    internal static ushort FloatToU16(float x)
+    {
+        double v = ((double)x * 65535.0) + 0.5;
+        return !(v > 0.0) ? (ushort)0 : v >= 65535.0 ? (ushort)65535 : (ushort)v;
     }
 
     public static void Pack(ReadOnlySpan<float> src, SampleType type, Span<byte> dst)
