@@ -32,7 +32,7 @@ public sealed class ShapingOptions
     /// Gets or sets whether the run is shaped to stand upright in a vertical column: pair kerning is off and the font's <c>vert</c> and
     /// <c>vrt2</c> forms are on, as in the vertical <see cref="LayoutMode"/>s. <see cref="Features"/> are applied after these and win. The
     /// default is <see langword="false"/>. Clusters report <see cref="ShapedCluster.VerticalAdvance"/> and
-    /// <see cref="ShapedCluster.GetUprightOutline"/> either way; this only changes which glyphs are chosen.
+    /// <see cref="ShapedCluster.GetUprightOutline()"/> either way; this only changes which glyphs are chosen.
     /// </summary>
     public bool Vertical { get; set; }
 }
@@ -147,6 +147,32 @@ public sealed class ShapedCluster
             return o;
         }
 
+        o = BuildUpright(null);
+        Volatile.Write(ref _upright, o);
+        return o;
+    }
+
+    /// <summary>
+    /// Gets the outline of the cluster standing upright in a vertical column, like <see cref="GetUprightOutline()"/>, with the pen position
+    /// <paramref name="baselineBelowTop"/> pixels below the top of the cluster's cell instead of where the font's vertical metrics put it.
+    /// A caller that centers the font's em square in its ascent-and-descent box (the way SVG text does) passes
+    /// <c>(ascender - descender + unitsPerEm) / 2</c> scaled to pixels. A new path is built on each call.
+    /// </summary>
+    /// <param name="baselineBelowTop">The distance from the top of the cell to the pen position, in pixels; finite.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="baselineBelowTop"/> is not finite.</exception>
+    /// <exception cref="FontFormatException">The glyph data is malformed.</exception>
+    public Path GetUprightOutline(float baselineBelowTop)
+    {
+        if (!float.IsFinite(baselineBelowTop))
+        {
+            throw new ArgumentOutOfRangeException(nameof(baselineBelowTop));
+        }
+
+        return BuildUpright(baselineBelowTop);
+    }
+
+    private Path BuildUpright(float? baselineBelowTop)
+    {
         FontFace face = _font.Face.Data;
         float s = _font.Size / face.UnitsPerEm;
         var b = new PathBuilder();
@@ -159,14 +185,12 @@ public sealed class ShapedCluster
             float dx = ol.IsEmpty || cls is VerticalOrientationClass.U or VerticalOrientationClass.Tu
                 ? -face.UnitsPerEm * s / 2
                 : (-((bx - ax) * s) / 2) - (ax * s);
-            float down = (face.Vertical is { } v ? v.GetOriginY(g.GlyphId, (int)MathF.Round(by)) : _font.Metrics.Ascender) * s;
+            float down = baselineBelowTop ?? (face.Vertical is { } v ? v.GetOriginY(g.GlyphId, (int)MathF.Round(by)) : _font.Metrics.Ascender) * s;
             GlyphPaths.Append(b, ol, new Matrix3x2(s, 0, 0, -s, dx + (g.XOffset * s), yAdvance + down - (g.YOffset * s)));
             yAdvance += face.Vertical is { } vm ? vm.GetAdvance(g.GlyphId) * s : 0;
         }
 
-        o = b.Build();
-        Volatile.Write(ref _upright, o);
-        return o;
+        return b.Build();
     }
 }
 

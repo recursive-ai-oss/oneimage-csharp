@@ -4,6 +4,20 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `ShapedCluster.GetUprightOutline(float baselineBelowTop)` in `RecursiveAI.OneImage.Text`: the upright outline of a cluster with its pen a given distance below the top of its cell, for callers that place vertical text by their own rule.
+
+### Fixed
+
+- SVG text layout (`RecursiveAI.OneImage.Svg`):
+  - The bounding box of a text element (what a filter region, `clip-path` or `mask` in `objectBoundingBox` units, and a gradient measure against) is its line box, the font's ascent plus descent tall and each cluster as wide as its advance, not the ink of the letters.
+  - Vertical text: upright characters (ideographs, kana, upright letters) sit where the em square centered in the font's ascent-and-descent box puts them, which moves them about 0.017 em lower than the font's `vmtx` origin did; `lengthAdjust="spacingAndGlyphs"` stretches the glyphs along the column.
+  - Arabic and other cursive scripts: `letter-spacing` is not applied between their letters (CSS Text 3), a `dy`, `dx` or `rotate` on one letter no longer breaks the joins of the word, a `dy` on the first letter of a right-to-left word moves the whole word, and spacing added to a right-to-left run (`letter-spacing`, `textLength`) lies on the left of each letter.
+  - The `transform-origin` of a shape that a `textPath` refers to is applied with its `transform`.
+- SVG patterns: a tile of a non-whole pixel size is made rounded up to whole pixels and repeats at that size, as other renderers draw it (a 25-unit tile at a scale of 1.5 repeats every 38 pixels instead of every 37.5), and its size follows the rows of the pattern matrix, so a skewed pattern is sized as the reference sizes it. Patterns whose tile size is a whole number of pixels draw as before.
+- SVG filters: a filter region starts at the pixel its corner falls in and is as large as its rectangle rounded up, instead of reaching the pixel its far corner falls in; regions at fractional offsets are a pixel smaller than before.
+
 ## [1.11.3] - 2026-12-03
 
 ### Fixed

@@ -143,7 +143,7 @@ internal sealed partial class SceneBuilder
         Box? lineBox = LineBox(placed) ?? ink;
         BBoxHolder? bbox = lineBox is { } ib ? new BBoxHolder { Known = true, X = ib.X, Y = ib.Y, Width = ib.W, Height = ib.H } : new BBoxHolder { Known = true };
         Path? clip = f.Clip;
-        if (!Decorate(e, ctm, f.Vp, f.UseDepth, ref clip, out Deco? deco, ink))
+        if (!Decorate(e, ctm, f.Vp, f.UseDepth, ref clip, out Deco? deco, lineBox))
         {
             return;
         }

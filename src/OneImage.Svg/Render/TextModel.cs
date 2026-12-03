@@ -132,6 +132,15 @@ internal sealed class Placed
 
     public int Length { get; init; }
 
+    /// <summary>The letter-spacing this cluster's advance includes (zero for cursive scripts).</summary>
+    public double Spacing { get; init; }
+
+    /// <summary>The spacing added to the cluster's advance (letter-spacing, textLength): after the cluster in reading order.</summary>
+    public double Extra { get; set; }
+
+    /// <summary>Where the cluster is drawn inside its advance: in a right-to-left run the added spacing lies on its left, so it is drawn at the far end.</summary>
+    public double RunOffset => (Level & 1) == 1 ? Extra : 0;
+
     public byte Level { get; init; }
 
     /// <summary>The text chunk the cluster belongs to (clusters of one chunk are positioned together).</summary>
@@ -156,7 +165,20 @@ internal sealed class Placed
     public Affine FrameMatrix => Frame ?? Matrix;
 
     /// <summary>The outline of the cluster in the space <see cref="Matrix"/> maps from.</summary>
-    public Path Outline => Upright ? Cluster.GetUprightOutline() : Cluster.GetOutline();
+    public Path Outline => Upright ? (_upright ??= Cluster.GetUprightOutline(UprightBaseline)) : Cluster.GetOutline();
+
+    private Path? _upright;
+
+    // An upright character's pen sits where the font's em square, centered in its ascent-and-descent box, has its top: half of what the box
+    // has beyond the em above the ascender's line, so (ascender + descender magnitude + em) / 2 below the top of the cell.
+    private float UprightBaseline
+    {
+        get
+        {
+            FontMetrics fm = Font.Metrics;
+            return (float)((Math.Abs(fm.Ascender) - Math.Abs(fm.Descender) + fm.UnitsPerEm) / 2.0 * Font.Size / fm.UnitsPerEm);
+        }
+    }
 }
 
 /// <summary>A flattened path with the point and direction at any distance along it. The figures of the path are one after the other.</summary>

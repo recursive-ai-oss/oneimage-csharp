@@ -510,8 +510,15 @@ internal sealed partial class SceneBuilder
             return false;
         }
 
-        if (target.Attr("transform") is { } ts && SvgValues.TryTransform(ts, out Affine t) && t.IsFinite)
+        // The referenced shape's own transform, around its transform-origin when it has one, as when the shape itself is drawn.
+        string? ts = target.Prop("transform")?.Replace("px", string.Empty, StringComparison.Ordinal).Replace("deg", string.Empty, StringComparison.Ordinal) ?? target.Attr("transform");
+        if (ts is not null && SvgValues.TryTransform(ts, out Affine t) && t.IsFinite)
         {
+            if (target.Prop("transform-origin") is { } origin)
+            {
+                t = AroundOrigin(t, origin, vp.X, vp.Y, vp.Width, vp.Height, tst);
+            }
+
             geometry = geometry.Transform(t.ToMatrix3x2());
         }
 

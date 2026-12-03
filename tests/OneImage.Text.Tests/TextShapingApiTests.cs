@@ -99,6 +99,23 @@ public class TextShapingApiTests
     }
 
     [Fact]
+    public void AnUprightClusterCanBePlacedAtAGivenDistanceBelowTheTopOfItsCell()
+    {
+        Font font = TestFonts.NotoCjk(40);
+        ShapedCluster c = TextShaping.ShapeRun("日", font, options: new ShapingOptions { Vertical = true })[0];
+        System.Drawing.RectangleF own = c.GetUprightOutline().Bounds;
+
+        // The pen sits at the distance asked for, so the ink moves by the difference from the font's own pen position.
+        System.Drawing.RectangleF moved = c.GetUprightOutline(30).Bounds;
+        System.Drawing.RectangleF moreMoved = c.GetUprightOutline(32.5f).Bounds;
+        Assert.Equal(2.5f, moreMoved.Top - moved.Top, 3);
+        Assert.Equal(own.Width, moved.Width, 3);
+        Assert.Equal(own.Height, moved.Height, 3);
+        Assert.NotSame(c.GetUprightOutline(30), c.GetUprightOutline(30));
+        Assert.Throws<ArgumentOutOfRangeException>(() => c.GetUprightOutline(float.NaN));
+    }
+
+    [Fact]
     public void AFontWithoutVerticalMetricsAdvancesByItsLineHeightWhenUpright()
     {
         Font font = TestFonts.Noto(20);
