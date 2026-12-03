@@ -19,7 +19,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - SVG patterns: a tile of a non-whole pixel size is made rounded up to whole pixels and repeats at that size, as other renderers draw it (a 25-unit tile at a scale of 1.5 repeats every 38 pixels instead of every 37.5), and its size follows the rows of the pattern matrix, so a skewed pattern is sized as the reference sizes it. Patterns whose tile size is a whole number of pixels draw as before.
 - SVG filters: a filter region starts at the pixel its corner falls in and is as large as its rectangle rounded up, instead of reaching the pixel its far corner falls in; regions at fractional offsets are a pixel smaller than before.
 - `PdfRenderLimits.MaxFilterChain` (default 16): the longest `/Filter` chain a stream may name.
-
 - PNG: the orientation in an `eXIf` chunk is now reported in `ImageMetadata.Orientation`, as for JPEG, TIFF and WebP. With auto-orientation off, saving to PNG, JPEG, WebP or TIFF keeps that orientation in the saved EXIF, so a viewer still turns the unrotated pixels upright (it was reset to 1).
 - `ExifData`: Orientation, the image dimensions and the IFD and GPS altitude-reference tags are read only with the types EXIF 2.32 gives them; an Orientation stored as LONG now reads as `null`.
 - TIFF: 16-bit gray with an alpha extra sample (associated or unassociated) is decoded and identified instead of refused.
