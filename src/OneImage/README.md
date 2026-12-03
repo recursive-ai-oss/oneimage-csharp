@@ -13,9 +13,9 @@ How many times faster OneImage is than ImageSharp 3.1.12 on each
 benchmark task (log scale, higher is better; slower tasks and ties are
 marked):
 
-![Bar chart: how many times faster OneImage is than ImageSharp on each benchmark task, log scale, higher is better. Almost every bar is a win; one task is a tie and one, where ImageSharp skips the ICC color conversion, is slower.](https://raw.githubusercontent.com/recursive-ai-oss/oneimage-csharp/v1.11.2/docs/img/oneimage-hero-light.svg)
+![Bar chart: how many times faster OneImage is than ImageSharp on each benchmark task, log scale, higher is better. Almost every bar is a win; one task is a tie and one, where ImageSharp skips the ICC color conversion, is slower.](https://raw.githubusercontent.com/recursive-ai-oss/oneimage-csharp/v1.11.4/docs/img/oneimage-hero-light.svg)
 
-[Full results, with memory, the losses and the method](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.2/docs/performance.md)
+[Full results, with memory, the losses and the method](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.4/docs/performance.md)
 
 ## Install
 
@@ -49,7 +49,20 @@ Image.Load("in.png").Save("out.jpg", new SaveOptions { EncoderOptions = new Jpeg
 The format of `Save` follows the file extension. For streams and buffer
 writers, name it: `image.Save(stream, PngFormat.Instance)`.
 
-## What is new in 1.11.2
+## What is new in 1.11.4
+
+A correctness release: more than a hundred behaviors that differed from the specifications or from this library's own documentation are fixed. The full list is in the changelog.
+
+- **Hostile input:** a PDF page whose content names a filter thousands of times is refused at once (`PdfRenderLimits.MaxFilterChain`), and an APNG whose frames would pass the total pixel limit is refused when its animation header is read.
+- **New pixel format `GrayAlpha16`:** 16-bit gray with alpha, read and written by PNG and TIFF (16-bit gray+alpha TIFFs used to be refused).
+- **Metadata and codecs:** PNG `eXIf` orientation is reported and kept on save; EXIF tags with the wrong type read as null; stricter APNG, WebP and ICO structure checks; BMP v3 bitfield alpha.
+- **Color:** conversions through lookup-table ICC profiles are closer to exact evaluation (table profiles are interpolated trilinearly, on a finer RGB grid), half-float to 16-bit rounds as documented, and the first CMYK conversion in a process is faster.
+- **PDF:** nested non-isolated transparency groups, soft-mask transfer functions, shading-pattern graphics state, ICC profiles named "sRGB" that are not sRGB, per-format decoder settings, and `PdfImageCodecs.RegisterDefaults()` is public. Very long strokes take far less memory.
+- **SVG:** variable fonts, color fonts (COLR v1, OpenType SVG, CBDT, sbix), CSS font matching, Arabic spacing and `dx`, vertical text, and bounding boxes for filters, clips and hidden elements.
+- **Metafile, ops, web:** EMF text records and EMF+ pixel-offset modes per the specifications, case-insensitive font substitution, lower-case snake_case graph descriptors, `Threshold(linear: true)` as documented, and `rmode=stretch` as `fit=stretch`.
+- `RecursiveAI.OneImage.Text` now requires `RecursiveAI.OneFont` 1.6.0 or later.
+
+## What was new in 1.11.2
 
 - **Fixed: a small PDF could exhaust memory while a page was drawn** (`RecursiveAI.OneImage.Pdf`). Every decoded image stayed alive until the page ended, so an inline image inside a form or Type 3 glyph drawn thousands of times, or many large images on one page, could take gigabytes. Each image is now decoded once per page read and its samples released as soon as its picture is built, and the new `PdfRenderLimits.MaxDecodedImagePixels` refuses a page that would decode more than 2^29 image pixels in one read.
 
@@ -108,22 +121,22 @@ writers, name it: `image.Save(stream, PngFormat.Instance)`.
 
 ## Learn more
 
-- [Guide](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.2/docs/guide.md): the lazy model, errors, operations,
+- [Guide](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.4/docs/guide.md): the lazy model, errors, operations,
   `Canvas`, metadata, color, animation, limits, AOT and trimming.
-- [Layers](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.2/docs/layers.md): layered documents that render on demand, with
+- [Layers](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.4/docs/layers.md): layered documents that render on demand, with
   incremental re-rendering and an optional disk-spill store. Photoshop files
   load into them through the separate `RecursiveAI.OneImage.Psd` package
-  ([PSD page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.2/docs/psd.md)).
-- [Migrating from ImageSharp and System.Drawing](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.2/docs/migrating.md)
-- [How OneImage compares](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.2/docs/comparison.md), including where the
+  ([PSD page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.4/docs/psd.md)).
+- [Migrating from ImageSharp and System.Drawing](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.4/docs/migrating.md)
+- [How OneImage compares](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.4/docs/comparison.md), including where the
   others are the better fit
-- [Benchmarks and the method](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.2/docs/performance.md)
-- [Changelog](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.2/CHANGELOG.md) and
-  [security policy](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.2/SECURITY.md)
+- [Benchmarks and the method](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.4/docs/performance.md)
+- [Changelog](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.4/CHANGELOG.md) and
+  [security policy](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.4/SECURITY.md)
 
 ## License
 
-Licensed under either of [MIT](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.2/LICENSE-MIT) or
-[Apache-2.0](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.2/LICENSE-APACHE) at your option.
+Licensed under either of [MIT](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.4/LICENSE-MIT) or
+[Apache-2.0](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.11.4/LICENSE-APACHE) at your option.
 
 Copyright (c) Recursive AI, LLC.

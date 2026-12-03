@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.11.4] - 2026-12-03
+
 ### Added
 
 - `ShapedCluster.GetUprightOutline(float baselineBelowTop)` in `RecursiveAI.OneImage.Text`: the upright outline of a cluster with its pen a given distance below the top of its cell, for callers that place vertical text by their own rule.
@@ -336,7 +338,8 @@ First release, published on NuGet as `RecursiveAI.OneImage` (namespace `OneImage
 - Depends only on the .NET base class library; NativeAOT- and trim-compatible.
 - Documentation: a guide, a migration guide from ImageSharp and System.Drawing, a comparison with other libraries, and a [performance page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.0.0/docs/performance.md) with the benchmark method and every loss.
 
-[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.3...HEAD
+[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.4...HEAD
+[1.11.4]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.3...v1.11.4
 [1.11.3]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.2...v1.11.3
 [1.11.2]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.1...v1.11.2
 [1.11.1]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.0...v1.11.1
