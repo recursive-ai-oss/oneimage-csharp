@@ -58,6 +58,23 @@ public class PatchRegressionTests
     }
 
     [Fact]
+    public void RegisterDefaultsFillsTheSharedRegistryWithoutReplacingAnything()
+    {
+        var shared = OnePdf.PdfImageDecoderRegistry.Default;
+        PdfImageCodecs.RegisterDefaults();
+        Assert.True(shared.TryGet("DCTDecode", out _));
+        Assert.True(shared.TryGet("JPXDecode", out OnePdf.IPdfImageDecoder? jpx));
+        Assert.True(shared.TryGet("JBIG2Decode", out OnePdf.IPdfImageDecoder? jbig2));
+
+        // A second call changes nothing, and a format made afterwards still draws with its own copy.
+        PdfImageCodecs.RegisterDefaults();
+        Assert.True(shared.TryGet("JPXDecode", out OnePdf.IPdfImageDecoder? again));
+        Assert.Same(jpx, again);
+        Assert.NotNull(jbig2);
+        Assert.False(AllWhite(Draw("jbig2-image.pdf")));
+    }
+
+    [Fact]
     public void MatrixProfileWithSampledCurveIsConvertedThroughTheProfile()
     {
         Rgba32[] px = Draw("icc-rgb-matrix-v2-curv-table.pdf");

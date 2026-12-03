@@ -58,13 +58,40 @@ public static class PdfImageCodecs
     }
 
     /// <summary>
+    /// Registers this package's JPEG (<c>DCTDecode</c>), JPEG 2000 (<c>JPXDecode</c>) and JBIG2 (<c>JBIG2Decode</c>) decoders in OnePDF's shared
+    /// registry (<see cref="PdfImageDecoderRegistry.Default"/>), so that code which reads PDFs through OnePDF directly decodes those images with
+    /// OneImage. A filter that already has a decoder keeps it: this never replaces one the application registered itself. <see cref="Jpx"/>
+    /// and <see cref="Jbig2"/> are honoured as they are when the method is called (a null one is not registered). Call it once at start-up;
+    /// repeating it changes nothing. To fill a registry of your own, or to replace what is registered, use <see cref="Register"/>.
+    /// <para>
+    /// Formats made by <see cref="PdfFormat"/> do not depend on this call: each one reads the shared registry, adds what it lacks and keeps
+    /// its own copy.
+    /// </para>
+    /// </summary>
+    public static void RegisterDefaults()
+    {
+        PdfImageDecoderRegistry shared = PdfImageDecoderRegistry.Default;
+        EnsureSharedDct(shared);
+        if (Jpx is { } jpx && !shared.TryGet("JPXDecode", out _))
+        {
+            shared.Register("JPXDecode", jpx);
+        }
+
+        if (Jbig2 is { } jbig2 && !shared.TryGet("JBIG2Decode", out _))
+        {
+            shared.Register("JBIG2Decode", jbig2);
+        }
+    }
+
+    /// <summary>
     /// Fills the shared registry with the JPEG decoder if none is there, never replacing a decoder the application registered itself.
     /// JPX and JBIG2 are not put there: a format reads <see cref="Jpx"/> and <see cref="Jbig2"/> into its own registry (see
     /// <see cref="CreateRegistry"/>), so setting one to null affects the formats created afterwards and no state leaks between formats.
     /// </summary>
-    internal static void RegisterDefaults()
+    internal static void EnsureSharedDct() => EnsureSharedDct(PdfImageDecoderRegistry.Default);
+
+    private static void EnsureSharedDct(PdfImageDecoderRegistry shared)
     {
-        PdfImageDecoderRegistry shared = PdfImageDecoderRegistry.Default;
         if (!shared.TryGet("DCTDecode", out _))
         {
             shared.Register("DCTDecode", DctImageDecoder.Instance);

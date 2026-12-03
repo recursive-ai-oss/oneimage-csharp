@@ -154,4 +154,68 @@ public class StrokeUnionTests
         Assert.True(a.Max() == 255);
         Assert.True(allocated < 200 << 20, $"{allocated} bytes");
     }
+
+    private static Path Ring(int points, float cx, float cy, float radius, float wobble)
+    {
+        var pts = new Vector2[points];
+        for (int i = 0; i < points; i++)
+        {
+            double a = 2 * Math.PI * i / points;
+            double r = radius + ((i & 1) == 0 ? wobble : -wobble);
+            pts[i] = new Vector2((float)(cx + (r * Math.Cos(a))), (float)(cy + (r * Math.Sin(a))));
+        }
+
+        return Path.Polygon(pts);
+    }
+
+    [Theory]
+    [InlineData(0, 1.5f, StrokeJoin.Round, StrokeCap.Butt)]
+    [InlineData(0, 1.5f, StrokeJoin.Miter, StrokeCap.Square)]
+    [InlineData(0, 6f, StrokeJoin.Round, StrokeCap.Round)]
+    [InlineData(1, 2f, StrokeJoin.Round, StrokeCap.Butt)]
+    [InlineData(1, 2f, StrokeJoin.Miter, StrokeCap.Butt)]
+    [InlineData(2, 3f, StrokeJoin.Bevel, StrokeCap.Butt)]
+    public void DrawingOnlyWhereTheImageIsMatchesTheWholeOutline(int shape, float width, StrokeJoin join, StrokeCap cap)
+    {
+        // Draw builds a long outline only near the image. Inside the image the pixels must equal those of the outline of the whole
+        // path, for windows the path crosses, lies inside, lies beside, and for a transform.
+        Path path = shape switch
+        {
+            0 => Staircase(4000, 0.3f),
+            1 => Ring(3000, 120, 90, 80, 0.4f),
+            _ => Ring(3000, 60, 40, 150, 3f),
+        };
+        var pen = new Pen(Brush.Solid(White), width, join, cap);
+        foreach ((int w, int h, Matrix3x2? transform) in new (int, int, Matrix3x2?)[]
+        {
+            (240, 180, null),
+            (90, 60, Matrix3x2.CreateTranslation(-95, -70)),
+            (160, 120, Matrix3x2.CreateTranslation(-20, 300)),
+            (200, 140, Matrix3x2.CreateRotation(0.4f) * Matrix3x2.CreateScale(0.9f)),
+        })
+        {
+            Path outline = path.GenerateOutline(pen, PathStrokeExtensions.ToleranceFor(transform));
+            byte[] whole = Image.FromPixels<Rgba32>(new Rgba32[w * h], w, h).Fill(White, outline, transform: transform).ToArray<Rgba32>().Select(p => p.A).ToArray();
+            byte[] drawn = Image.FromPixels<Rgba32>(new Rgba32[w * h], w, h).Draw(pen, path, transform: transform).ToArray<Rgba32>().Select(p => p.A).ToArray();
+            Assert.Equal(whole, drawn);
+            using var canvas = new Canvas(w, h, PixelFormat.Rgba8);
+            canvas.Draw(pen, path, transform: transform);
+            Assert.Equal(whole, canvas.Snapshot().ToArray<Rgba32>().Select(p => p.A).ToArray());
+        }
+    }
+
+    [Fact]
+    public void AStrokeOfManySegmentsSeenThroughASmallImageCostsLittle()
+    {
+        Path line = Staircase(200_000, 0.3f);
+        using var canvas = new Canvas(200, 200, PixelFormat.Rgba8);
+        var pen = new Pen(Brush.Solid(White), 1.5f, StrokeJoin.Round);
+        canvas.Draw(pen, line); // warm up
+        long before = GC.GetTotalAllocatedBytes(precise: true);
+        canvas.Draw(pen, line);
+        long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+
+        // The path itself is 1.6 MB; building the outline of the whole path took about 500 bytes per segment.
+        Assert.True(allocated < 40 << 20, $"{allocated} bytes");
+    }
 }

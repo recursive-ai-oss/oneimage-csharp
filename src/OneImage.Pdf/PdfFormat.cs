@@ -51,7 +51,7 @@ public sealed class PdfFormat : IImageFormat
         Options = options;
         Decoder = new PdfDecoder(this);
         OnePdf.Fonts.FontsPackage.Register();
-        PdfImageCodecs.RegisterDefaults();
+        PdfImageCodecs.EnsureSharedDct();
         Decoders = PdfImageCodecs.CreateRegistry();
     }
 

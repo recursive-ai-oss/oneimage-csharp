@@ -58,6 +58,36 @@ public static class PathStrokeExtensions
         return StrokeBuilder.Build(path, pen.Width, pen.Join, pen.Cap, pen.MiterLimit, pen.DashPattern.Span, pen.DashOffset, tolerance);
     }
 
+    /// <summary>
+    /// The outline for a drawing operation that only looks at the pixels <c>[0, width) x [0, height)</c> after <paramref name="transform"/>:
+    /// a long outline is built only where it comes near them (see <see cref="StrokeBuilder"/>), which keeps memory in step with what is
+    /// seen instead of with the whole path. Inside the image the pixels are those of <see cref="GenerateOutline(Path, Pen, float)"/>.
+    /// </summary>
+    internal static Path GenerateOutlineFor(this Path path, Pen pen, Matrix3x2? transform, int width, int height)
+    {
+        float tolerance = ToleranceFor(transform);
+        (double, double, double, double)? cull = null;
+        Matrix3x2 m = transform ?? Matrix3x2.Identity;
+        if (Matrix3x2.Invert(m, out Matrix3x2 inv))
+        {
+            double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
+            for (int i = 0; i < 4; i++)
+            {
+                var corner = Vector2.Transform(new Vector2(i % 2 == 0 ? 0 : width, i < 2 ? 0 : height), inv);
+                x0 = Math.Min(x0, corner.X);
+                y0 = Math.Min(y0, corner.Y);
+                x1 = Math.Max(x1, corner.X);
+                y1 = Math.Max(y1, corner.Y);
+            }
+
+            // The inverse is only as exact as a float matrix; a pixel of slack keeps edges just outside the image.
+            double slack = 1 + ((x1 - x0 + (y1 - y0)) * 1e-5);
+            cull = (x0 - slack, y0 - slack, x1 + slack, y1 + slack);
+        }
+
+        return StrokeBuilder.Build(path, pen.Width, pen.Join, pen.Cap, pen.MiterLimit, pen.DashPattern.Span, pen.DashOffset, tolerance, cull: cull);
+    }
+
     /// <summary>The path-unit tolerance that keeps flattening within 0.1 pixel after <paramref name="transform"/>.</summary>
     internal static float ToleranceFor(Matrix3x2? transform)
     {

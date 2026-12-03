@@ -7,9 +7,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `PdfRenderLimits.MaxFilterChain` (default 16): the longest `/Filter` chain a stream may name.
+- `PdfImageCodecs.RegisterDefaults()` is public: it puts OneImage's JPEG, JPEG 2000 and JBIG2 decoders into OnePDF's shared `PdfImageDecoderRegistry.Default` (never replacing a decoder the application registered), for code that reads PDFs through OnePDF directly.
 
 ### Fixed
 
+- A stroke of a very long path no longer costs memory in proportion to the whole path when only part of it is seen. `Image.Draw`/`Canvas.Draw` with a pen, and every 128 px cell of a PDF page, now build the outline of a long stroke (over 4,096 outline commands) only where it comes within reach of the image or cell, instead of in full each time; the pixels are unchanged. A page stroking one path of 250,000 segments took about 830 MB at peak and one of 1,000,000 segments 2.5 GB, and now they take about 240 MB and 690 MB, in half the time.
 - `RecursiveAI.OneImage.Pdf`: setting `PdfImageCodecs.Jbig2` or `PdfImageCodecs.Jpx` to `null` now takes effect for every `PdfFormat` created afterwards, even in a process where another format had already registered the decoder in OnePDF's shared registry. Each format draws with its own copy of the registry.
 - `RecursiveAI.OneImage.Pdf`: an ICCBased RGB space whose profile merely has "sRGB" in its name (a linear-light sRGB profile, or a matrix profile with a sampled transfer curve) is converted through the profile instead of being drawn as DeviceRGB.
 - `RecursiveAI.OneImage.Pdf`: `PdfRenderOptions.Dpi` above 100,000 no longer throws `ArgumentOutOfRangeException` from the `PdfFormat` constructor; a resolution that makes the page too large fails with `ImageLimitException` when the image is loaded, as documented.
