@@ -55,6 +55,25 @@ internal sealed class FontResolver
     private static readonly string[] Serif = ["Liberation Serif", "Tinos", "DejaVu Serif", "Noto Serif", "Times New Roman"];
     private static readonly string[] Mono = ["Liberation Mono", "Cousine", "DejaVu Sans Mono", "Noto Sans Mono", "Courier New"];
 
+    private static IReadOnlyList<string>? FindSubstitution(IReadOnlyDictionary<string, IReadOnlyList<string>> subs, string face)
+    {
+        if (subs.TryGetValue(face, out IReadOnlyList<string>? exact))
+        {
+            return exact;
+        }
+
+        // The table's own comparer may be case-sensitive; the documented rule ignores case.
+        foreach (KeyValuePair<string, IReadOnlyList<string>> kv in subs)
+        {
+            if (string.Equals(kv.Key, face, StringComparison.OrdinalIgnoreCase))
+            {
+                return kv.Value;
+            }
+        }
+
+        return null;
+    }
+
     private readonly MetafileFontOptions _options;
     private readonly Dictionary<(string, int), FontFamily?> _families = [];
     private readonly Dictionary<(FontFamily, FontStyle, int), TextFont> _fonts = [];
@@ -91,7 +110,7 @@ internal sealed class FontResolver
         if (spec.FaceName.Length > 0)
         {
             tried.Add(spec.FaceName);
-            if (_options.Substitutions is { } subs && subs.TryGetValue(spec.FaceName, out IReadOnlyList<string>? custom))
+            if (_options.Substitutions is { } subs && FindSubstitution(subs, spec.FaceName) is { } custom)
             {
                 tried.AddRange(custom);
             }

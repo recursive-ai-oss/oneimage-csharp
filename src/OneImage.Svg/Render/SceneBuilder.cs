@@ -355,7 +355,7 @@ internal sealed partial class SceneBuilder
                 break;
             case "image":
                 Count();
-                EmitImage(f, e);
+                EmitImage(stack, f, e);
                 break;
             case "g" or "a":
                 Count();
@@ -765,7 +765,7 @@ internal sealed partial class SceneBuilder
     // ---- images ----
 
     // An image with a data: URI: a raster decoded by the library's own codecs, or a nested SVG document. Any other href is dangling.
-    private void EmitImage(Frame f, SvgElement e)
+    private void EmitImage(Stack<Frame> stack, Frame f, SvgElement e)
     {
         if (!Begin(f, e, out SvgStyle st, out Affine ctm) || st.Opacity <= 0 || !st.Visible)
         {
@@ -832,6 +832,12 @@ internal sealed partial class SceneBuilder
             clip = clip is null ? box : clip.Intersect(box);
         }
 
+        // clip-path, mask and filter act on the element's viewport box (the image's x, y, width and height), sliced or not.
+        if (!Decorate(e, ctm, f.Vp, f.UseDepth, ref clip, out Deco? deco, new Box(x, y, w, h)))
+        {
+            return;
+        }
+
         (double bx0, double by0, double bx1, double by1) = placed.TransformRect(0, 0, iw, ih);
         var node = new RImage
         {
@@ -841,7 +847,7 @@ internal sealed partial class SceneBuilder
             Raster = raster,
             Nested = nested,
             Clip = clip,
-            Opacity = (float)st.Opacity,
+            Opacity = deco is null ? (float)st.Opacity : 1f,
             Pixelated = st.Pixelated,
             ContentX1 = bx1,
             ContentY1 = by1,
@@ -865,6 +871,13 @@ internal sealed partial class SceneBuilder
         }
 
         _hasContent = true;
+        if (deco is not null)
+        {
+            var layer = new RLayer { Children = [node], Opacity = (float)st.Opacity, X0 = node.X0, Y0 = node.Y0, X1 = node.X1, Y1 = node.Y1, ContentX1 = node.ContentX1, ContentY1 = node.ContentY1 };
+            FinishLayer(stack, layer, deco, f.Out, f.LayerDepth + 1);
+            return;
+        }
+
         f.Out.Add(node);
     }
 
@@ -927,7 +940,7 @@ internal sealed partial class SceneBuilder
 
     private void EmitShape(Stack<Frame> stack, Frame f, SvgElement e)
     {
-        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || st.Opacity <= 0)
+        if (!Begin(f, e, out SvgStyle st, out Affine ctm))
         {
             return;
         }
@@ -935,6 +948,12 @@ internal sealed partial class SceneBuilder
         Path? geometry = Geometry(e, st, f.Vp, out Path? dotted);
         if (geometry is null || geometry.IsEmpty)
         {
+            return;
+        }
+
+        if (st.Opacity <= 0)
+        {
+            EmitBoxOnly(f, ctm, geometry);
             return;
         }
 
@@ -969,6 +988,7 @@ internal sealed partial class SceneBuilder
         MarkerPlan? markers = PlanMarkers(e, st, f, ctm, fillPaint, strokePaint);
         if (!fill && !stroke && markers is null && e.Prop("filter") is null)
         {
+            EmitBoxOnly(f, ctm, geometry);
             return;
         }
 
@@ -1066,6 +1086,24 @@ internal sealed partial class SceneBuilder
         {
             f.Out.Add(node!);
         }
+    }
+
+    // A shape that is displayed but paints nothing (visibility, zero opacity, no paint) still counts in the object bounding box of its group,
+    // which a clip path, mask or filter in objectBoundingBox units is resolved against (SVG 1.1 7.11: the box is geometry only). It leaves a
+    // node that draws nothing, adds nothing to the natural size and carries the geometry for the measurement.
+    private static void EmitBoxOnly(Frame f, Affine ctm, Path geometry)
+    {
+        System.Drawing.RectangleF b = geometry.Bounds;
+        (double x0, double y0, double x1, double y1) = ctm.TransformRect(b.Left, b.Top, b.Right, b.Bottom);
+        f.Out.Add(new RPath
+        {
+            Geometry = geometry,
+            Ctm = ctm,
+            X0 = x0,
+            Y0 = y0,
+            X1 = x1,
+            Y1 = y1,
+        });
     }
 
     private float[]? ResolveDash(in SvgStyle st, Viewport vp)

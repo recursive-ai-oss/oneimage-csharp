@@ -72,7 +72,7 @@ internal sealed class AutoLevelNode : Node
     private byte[]? _lut;
 
     public AutoLevelNode(Node input, bool syncChannels)
-        : base(input.Width, input.Height, input.Format, new OpDescriptor("autoLevel", new OpParameter("syncChannels", syncChannels)), input)
+        : base(input.Width, input.Height, input.Format, new OpDescriptor("auto_level", new OpParameter("sync_channels", syncChannels)), input)
     {
         _sync = syncChannels;
     }
@@ -198,7 +198,7 @@ internal sealed class AdaptiveThresholdNode : Node
             input.Height,
             PixelFormat.Rgba8,
             new OpDescriptor(
-                "adaptiveThreshold",
+                "adaptive_threshold",
                 new OpParameter("upper", (long)upper),
                 new OpParameter("lower", (long)lower),
                 new OpParameter("limit", (double)limit)),

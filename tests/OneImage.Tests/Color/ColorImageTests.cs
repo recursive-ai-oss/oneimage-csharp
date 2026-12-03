@@ -26,7 +26,7 @@ public class ColorImageTests
         Assert.Same(ColorProfile.DisplayP3.Description, ColorProfile.DisplayP3.Description);
         string text = img.DescribeGraph();
         Assert.Contains("convert_color(profile=", text, StringComparison.Ordinal);
-        Assert.Contains("intent=RelativeColorimetric", text, StringComparison.Ordinal);
+        Assert.Contains("intent=relativecolorimetric", text, StringComparison.Ordinal);
         Assert.Equal(PixelFormat.Rgb8, img.Format);
         Assert.Equal(ColorModel.Rgb, img.ColorProfile.Model);
 

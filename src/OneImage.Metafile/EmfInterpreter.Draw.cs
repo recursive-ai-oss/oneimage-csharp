@@ -1322,13 +1322,14 @@ internal sealed partial class EmfInterpreter
 
     private void PolyTextOut(ReadOnlyMemory<byte> r, bool wide)
     {
-        if (!Need(r, 28, "POLYTEXTOUT"))
+        // Bounds, iGraphicsMode, exScale, eyScale, cStrings, then the EMRTEXT array ([MS-EMF] 2.3.5.30).
+        if (!Need(r, 40, "POLYTEXTOUT"))
         {
             return;
         }
 
-        uint n = UInt(r, 24);
-        if (n > _lim.MaxRecords || 28 + ((ulong)n * 40) > (ulong)r.Length)
+        uint n = UInt(r, 36);
+        if (n > _lim.MaxRecords || 40 + ((ulong)n * 40) > (ulong)r.Length)
         {
             Diag(DiagnosticSeverity.Warning, "A PolyTextOut record declares more strings than it holds; skipped.");
             return;
@@ -1336,7 +1337,7 @@ internal sealed partial class EmfInterpreter
 
         for (int i = 0; i < n; i++)
         {
-            EmitText(r, 28 + (i * 40), wide);
+            EmitText(r, 40 + (i * 40), wide);
         }
     }
 
@@ -1347,6 +1348,11 @@ internal sealed partial class EmfInterpreter
         uint chars = UInt(r, at + 8), offString = UInt(r, at + 12), options = UInt(r, at + 16);
         var rect = new RectD(Int(r, at + 20), Int(r, at + 24), Int(r, at + 28), Int(r, at + 32));
         uint offDx = UInt(r, at + 36);
+        if ((options & 0x2000) != 0)
+        {
+            Diag(DiagnosticSeverity.Warning, "vertical advances (PDY) are not supported");
+        }
+
         int unit = wide ? 2 : 1;
         if (chars > _lim.MaxTextCharacters || (ulong)offString + ((ulong)chars * (ulong)unit) > (ulong)r.Length)
         {
@@ -1401,11 +1407,19 @@ internal sealed partial class EmfInterpreter
         AddWork(chars);
         ReadOnlySpan<byte> raw = r.Span.Slice(at, (int)chars * unit);
         string text = small ? Decode8(raw) : System.Text.Encoding.Unicode.GetString(raw);
-        EmitTextRun(text, (options & 0x10) != 0, x, y, options, null, null);
+        RectD? bounds = (options & 0x100) != 0
+            ? null
+            : new RectD(Int(r, 36), Int(r, 40), Int(r, 44), Int(r, 48));
+        EmitTextRun(text, (options & 0x10) != 0, x, y, options, bounds, null);
     }
 
     private void EmitTextRun(string text, bool glyphs, double x, double y, uint options, RectD? rect, double[]? dx)
     {
+        if (glyphs)
+        {
+            Diag(DiagnosticSeverity.Warning, "glyph-index text is treated as code points");
+        }
+
         uint align = _dc.TextAlign;
         bool updateCp = (align & 1) != 0;
         if (updateCp)
