@@ -87,7 +87,7 @@ public class DitherBehaviorTests
     public void DescriptorNamesTheOp()
     {
         string g = Photo(16, 16).Dither([new Rgba32(0, 0, 0, 255), new Rgba32(255, 255, 255, 255)], Dither.Sierra3, 0.5f, fastMatch: false).DescribeGraph();
-        Assert.Contains("dither(dither=Sierra3, scale=0.5, match=exact, palette=000000FFFFFFFFFF)", g);
+        Assert.Contains("dither(dither=sierra3, scale=0.5, match=exact, palette=000000FFFFFFFFFF)", g);
     }
 
     [Fact]
@@ -248,7 +248,7 @@ public class QuantizerChoiceTests
 
     [Fact]
     public void DefaultQuantizeGraphIsUnchanged() =>
-        Assert.Contains("quantize(colors=16, dither=Atkinson, alpha=Full)", Photo().Quantize(16, Dither.Atkinson).DescribeGraph());
+        Assert.Contains("quantize(colors=16, dither=atkinson, alpha=full)", Photo().Quantize(16, Dither.Atkinson).DescribeGraph());
 
     [Fact]
     public void NewDiffusionKernelsKeepTheColorLimit()

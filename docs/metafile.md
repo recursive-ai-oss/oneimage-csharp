@@ -23,7 +23,7 @@ Commands are records in `OneImage.Metafile`; each has a language-neutral `Name` 
 | Name | Meaning |
 |---|---|
 | `begin-picture` | The `MetafileInfo`: kind, bounds, frame, reference device size, and `PictureRectangle`, the part of device space the picture occupies. Always first. |
-| `save` / `restore` | Push / pop the (transform, clip) pair, canvas style. GDI `SaveDC`/`RestoreDC` map onto them. |
+| `save` / `restore` | Push / pop the (transform, clip) pair, canvas style. GDI `SaveDC`/`RestoreDC` map onto them. A `RestoreDC` that names more states than were saved changes nothing and gives a diagnostic. Saves still open when the file ends are left open (the stream is not padded with restores), as in GDI. |
 | `set-transform` | Logical coordinates → picture device units. The mapping mode, window and viewport extents and origins, and the world transform are all folded into this one matrix. |
 | `clip` | Combine a clip shape (device space) with the current clip: intersect, exclude, union, xor, replace or reset. |
 | `offset-clip` | Move the current clip. |

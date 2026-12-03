@@ -42,8 +42,9 @@ internal static class ImageRenderer
         int th = rh;
         if (!img.Pixelated && sx > 0 && sy > 0)
         {
-            tw = (int)Math.Clamp(Math.Round(rw * sx), 1, rw);
-            th = (int)Math.Clamp(Math.Round(rh * sy), 1, rh);
+            double over = img.SampleDirectly ? 8 : 1;
+            tw = (int)Math.Clamp(Math.Round(rw * sx * over), 1, rw);
+            th = (int)Math.Clamp(Math.Round(rh * sy * over), 1, rh);
         }
 
         SampledPixels? prepared = source.Prepared(tw, th);
@@ -54,7 +55,7 @@ internal static class ImageRenderer
 
         // Prepared pixel -> canvas pixel.
         Matrix3x2 t = Matrix3x2.CreateScale((float)((double)rw / tw), (float)((double)rh / th)) * m;
-        canvas.Fill(new SampledBrush(prepared, t, img.Pixelated), rect, antialias: true, opacity: img.Opacity, transform: m, clip: clip);
+        canvas.Fill(new SampledBrush(prepared, t, img.Pixelated, img.SampleDirectly), rect, antialias: true, opacity: img.Opacity, transform: m, clip: clip);
     }
 
     private static void DrawNested(Canvas canvas, RImage img, SvgScene nested, Affine full, Matrix3x2 m, Path rect, Path? clip, int depth, SvgLimits limits)

@@ -32,7 +32,7 @@ public sealed class ShapingOptions
     /// Gets or sets whether the run is shaped to stand upright in a vertical column: pair kerning is off and the font's <c>vert</c> and
     /// <c>vrt2</c> forms are on, as in the vertical <see cref="LayoutMode"/>s. <see cref="Features"/> are applied after these and win. The
     /// default is <see langword="false"/>. Clusters report <see cref="ShapedCluster.VerticalAdvance"/> and
-    /// <see cref="ShapedCluster.GetUprightOutline"/> either way; this only changes which glyphs are chosen.
+    /// <see cref="ShapedCluster.GetUprightOutline()"/> either way; this only changes which glyphs are chosen.
     /// </summary>
     public bool Vertical { get; set; }
 }
@@ -85,7 +85,8 @@ public sealed class ShapedCluster
             float s = _font.Size / face.UnitsPerEm;
             if (face.Vertical is not { } v)
             {
-                return _font.Metrics.LineHeight * s;
+                // A color font's pictures fill the em square, so a column of them steps by the em; other fonts step by the line height.
+                return face.Bitmaps is not null || face.SvgGlyphs is not null || face.Color is { HasPaintGraphs: true } ? _font.Size : _font.Metrics.LineHeight * s;
             }
 
             int sum = 0;
@@ -131,6 +132,44 @@ public sealed class ShapedCluster
         return o;
     }
 
+    /// <summary>The font the cluster was shaped in.</summary>
+    internal Font ClusterFont => _font;
+
+    /// <summary>
+    /// Where each glyph of the cluster goes: the glyph id and the matrix that takes its font units (y up) to the same pixel space as
+    /// <see cref="GetOutline"/> (or <see cref="GetUprightOutline()"/> when <paramref name="upright"/>), so a picture or paint graph can be put where the outline would be.
+    /// </summary>
+    internal (int GlyphId, Matrix3x2 Matrix)[] GetGlyphPlacements(bool upright)
+    {
+        FontFace face = _font.Face.Data;
+        float s = _font.Size / face.UnitsPerEm;
+        var result = new (int, Matrix3x2)[_glyphs.Length];
+        int pen = 0;
+        float yAdvance = 0;
+        for (int i = 0; i < _glyphs.Length; i++)
+        {
+            ShapedGlyphRef g = _glyphs[i];
+            if (!upright)
+            {
+                result[i] = (g.GlyphId, new Matrix3x2(s, 0, 0, -s, (pen + g.XOffset) * s, -g.YOffset * s));
+                pen += g.XAdvance;
+                continue;
+            }
+
+            Outline ol = face.GetOutline(g.GlyphId);
+            (float ax, _, float bx, float by) = ol.IsEmpty ? default : ol.TightBox();
+            VerticalOrientationClass cls = VerticalOrientation.Of(_codePoint);
+            float dx = ol.IsEmpty || cls is VerticalOrientationClass.U or VerticalOrientationClass.Tu
+                ? -face.UnitsPerEm * s / 2
+                : (-((bx - ax) * s) / 2) - (ax * s);
+            float down = (face.Vertical is { } v ? v.GetOriginY(g.GlyphId, (int)MathF.Round(by)) : _font.Metrics.Ascender) * s;
+            result[i] = (g.GlyphId, new Matrix3x2(s, 0, 0, -s, dx + (g.XOffset * s), yAdvance + down - (g.YOffset * s)));
+            yAdvance += face.Vertical is { } vm ? vm.GetAdvance(g.GlyphId) * s : 0;
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// Gets the outline of the cluster standing upright in a vertical column, in pixels at the font's size, unhinted, y pointing down. The
     /// origin is the middle of the column at the top of the cluster's vertical cell, so the cluster occupies y from 0 to
@@ -147,6 +186,32 @@ public sealed class ShapedCluster
             return o;
         }
 
+        o = BuildUpright(null);
+        Volatile.Write(ref _upright, o);
+        return o;
+    }
+
+    /// <summary>
+    /// Gets the outline of the cluster standing upright in a vertical column, like <see cref="GetUprightOutline()"/>, with the pen position
+    /// <paramref name="baselineBelowTop"/> pixels below the top of the cluster's cell instead of where the font's vertical metrics put it.
+    /// A caller that centers the font's em square in its ascent-and-descent box (the way SVG text does) passes
+    /// <c>(ascender - descender + unitsPerEm) / 2</c> scaled to pixels. A new path is built on each call.
+    /// </summary>
+    /// <param name="baselineBelowTop">The distance from the top of the cell to the pen position, in pixels; finite.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="baselineBelowTop"/> is not finite.</exception>
+    /// <exception cref="FontFormatException">The glyph data is malformed.</exception>
+    public Path GetUprightOutline(float baselineBelowTop)
+    {
+        if (!float.IsFinite(baselineBelowTop))
+        {
+            throw new ArgumentOutOfRangeException(nameof(baselineBelowTop));
+        }
+
+        return BuildUpright(baselineBelowTop);
+    }
+
+    private Path BuildUpright(float? baselineBelowTop)
+    {
         FontFace face = _font.Face.Data;
         float s = _font.Size / face.UnitsPerEm;
         var b = new PathBuilder();
@@ -159,14 +224,12 @@ public sealed class ShapedCluster
             float dx = ol.IsEmpty || cls is VerticalOrientationClass.U or VerticalOrientationClass.Tu
                 ? -face.UnitsPerEm * s / 2
                 : (-((bx - ax) * s) / 2) - (ax * s);
-            float down = (face.Vertical is { } v ? v.GetOriginY(g.GlyphId, (int)MathF.Round(by)) : _font.Metrics.Ascender) * s;
+            float down = baselineBelowTop ?? (face.Vertical is { } v ? v.GetOriginY(g.GlyphId, (int)MathF.Round(by)) : _font.Metrics.Ascender) * s;
             GlyphPaths.Append(b, ol, new Matrix3x2(s, 0, 0, -s, dx + (g.XOffset * s), yAdvance + down - (g.YOffset * s)));
             yAdvance += face.Vertical is { } vm ? vm.GetAdvance(g.GlyphId) * s : 0;
         }
 
-        o = b.Build();
-        Volatile.Write(ref _upright, o);
-        return o;
+        return b.Build();
     }
 }
 

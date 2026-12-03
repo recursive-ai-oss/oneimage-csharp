@@ -206,7 +206,7 @@ internal sealed class LevelsStep : ChannelStep
         P("gamma", _gamma),
         P("out_black", _outBlack),
         P("out_white", _outWhite),
-        P("channel", _channel.ToString()));
+        P("channel", _channel.ToString().ToLowerInvariant()));
 
     public override void Validate(PixelFormat input)
     {
@@ -385,7 +385,7 @@ internal sealed class CurvesStep : ChannelStep
     public override OpParameter[] Parameters()
     {
         OpParameter points = P("points", string.Join(';', Points.Select(static c => Num(c.X) + "," + Num(c.Y))));
-        OpParameter channel = P("channel", _channel.ToString());
+        OpParameter channel = P("channel", _channel.ToString().ToLowerInvariant());
         return _natural ? With(points, channel, P("interpolation", "natural")) : With(points, channel);
     }
 
@@ -471,12 +471,8 @@ internal sealed class ThresholdStep(double level, bool perChannel, bool linear) 
             SrgbTransfer.Decode(values);
         }
 
+        // The level is compared as given: with linear: true it is a linear-light value.
         float lv = _level;
-        if (linear)
-        {
-            lv = SrgbTransfer.DecodeOne(lv);
-        }
-
         for (int i = 0; i < values.Length; i++)
         {
             values[i] = values[i] >= lv ? 1f : 0f;
@@ -500,7 +496,6 @@ internal sealed class ThresholdStep(double level, bool perChannel, bool linear) 
             SrgbTransfer.Decode(r);
             SrgbTransfer.Decode(g);
             SrgbTransfer.Decode(b);
-            lv = SrgbTransfer.DecodeOne(lv);
         }
 
         for (int i = 0; i < r.Length; i++)

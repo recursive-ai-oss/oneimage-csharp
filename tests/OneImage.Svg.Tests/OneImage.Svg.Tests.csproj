@@ -31,6 +31,12 @@
     <Content Include="../testdata/fonts/NotoSans-Subset-Bold-kern.ttf" Link="testdata/fonts/NotoSans-Subset-Bold-kern.ttf" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../testdata/fonts/NotoSans-Shaping-Subset.ttf" Link="testdata/fonts/NotoSans-Shaping-Subset.ttf" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../testdata/fonts/NotoSansCJK-Subset.otf" Link="testdata/fonts/NotoSansCJK-Subset.otf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../testdata/fonts/NotoSansArabic-Subset-Regular.ttf" Link="testdata/fonts/NotoSansArabic-Subset-Regular.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../testdata/fonts/RobotoFlex.subset.ttf" Link="testdata/fonts/RobotoFlex.subset.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../testdata/fonts/TwitterColorEmoji.subset.ttf" Link="testdata/fonts/TwitterColorEmoji.subset.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../testdata/fonts/NotoColorEmojiCBDT.subset.ttf" Link="testdata/fonts/NotoColorEmojiCBDT.subset.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../testdata/fonts/NotoColorEmojiCOLR.subset.ttf" Link="testdata/fonts/NotoColorEmojiCOLR.subset.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../testdata/fonts/CFF-and-SBIX.otf" Link="testdata/fonts/CFF-and-SBIX.otf" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

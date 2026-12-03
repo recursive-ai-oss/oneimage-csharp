@@ -16,6 +16,40 @@ internal sealed class FaceEntry
 
     public FontMetrics Metrics { get; }
 
+    private const int MaxVariedFaces = 64;
+    private readonly object _variedGate = new();
+    private Dictionary<string, FaceEntry>? _varied;
+
+    /// <summary>
+    /// This face at the given variation axis values (a variable font); the same face when it has no axes or the values leave it at its defaults.
+    /// Faces are kept per setting so their outline caches are reused.
+    /// </summary>
+    public FaceEntry WithVariations(global::OneFont.FontVariation[] values)
+    {
+        if (!Data.Inner.IsVariable)
+        {
+            return this;
+        }
+
+        global::OneFont.FontFace varied = Data.Inner.WithVariations(values);
+        string key = string.Join(',', varied.Variations);
+        lock (_variedGate)
+        {
+            _varied ??= [];
+            if (_varied.TryGetValue(key, out FaceEntry? hit))
+            {
+                return hit;
+            }
+
+            if (_varied.Count >= MaxVariedFaces)
+            {
+                _varied.Clear();
+            }
+
+            return _varied[key] = new FaceEntry(new FontFace(varied));
+        }
+    }
+
     public FontStyle Style { get; }
 }
 

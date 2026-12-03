@@ -11,7 +11,7 @@ namespace OneImage;
 /// <remarks>
 /// <para>Pixel formats delivered: gray 1-8 bit becomes Gray8 (scaled), 16-bit gray Gray16, palette images RGB8 (RGBA8 when
 /// a tRNS chunk is present), truecolor RGB8/RGB16, alpha types GrayAlpha8/RGBA8/RGBA16. A tRNS color key adds an alpha
-/// channel (gray with a key becomes GrayAlpha8, or RGBA16 at 16 bits, since there is no 16-bit gray+alpha format).
+/// channel (gray with a key becomes GrayAlpha8, or RGBA16 at 16 bits). Colour type 4 at 16 bits stays GrayAlpha16.
 /// Animated files always deliver RGBA8 (RGBA16 for 16-bit files), one full composited canvas per frame.</para>
 /// <para>Non-interlaced images decode in memory proportional to the width. Adam7 images are assembled in memory.</para>
 /// <para>Error policy: critical chunks (IHDR, PLTE, IDAT) with a bad CRC, a malformed header, a missing or truncated
@@ -173,6 +173,13 @@ internal sealed class PngDecoder : IImageDecoder
             Exif = sc.Exif ?? default,
             Xmp = sc.Xmp ?? default,
         };
+
+        // The eXIf orientation describes the stored pixels, so report it as the JPEG, TIFF and WebP decoders do.
+        if (meta.TryReadExif(out ExifData? exifTags) && exifTags?.Orientation is int orientation)
+        {
+            meta = meta.WithOrientation(orientation);
+        }
+
         return new ImageInfo(PngFormat.Instance, infos, (int)Math.Min(sc.NumPlays, int.MaxValue), meta, st);
     }
 
@@ -385,6 +392,7 @@ internal sealed class PngDecoder : IImageDecoder
                     byte[]? b = ReadBodyChecked(source, len, type, length);
                     if (b != null)
                     {
+                        CheckSequence(sc, ContainerIo.U32Be(b));
                         if (sc.Frames.Count >= limits.MaxFrames)
                         {
                             throw new ImageLimitException($"Frame count exceeds the limit of {limits.MaxFrames}.");
@@ -420,6 +428,13 @@ internal sealed class PngDecoder : IImageDecoder
 
                 break;
             case PngChunk.fdAT:
+                if (sc.Animation && len >= 4)
+                {
+                    Span<byte> seq = stackalloc byte[4];
+                    ContainerIo.ReadFully(source, seq);
+                    CheckSequence(sc, ContainerIo.U32Be(seq));
+                }
+
                 if (sc.Pending >= 0 && sc.SeenIdat)
                 {
                     PngFrameDesc f = sc.Frames[sc.Pending];
@@ -441,6 +456,18 @@ internal sealed class PngDecoder : IImageDecoder
         }
     }
 
+    // PNG 3rd edition, APNG: the sequence numbers of fcTL and fdAT chunks start at 0 and rise by 1 in file order; a decoder treats
+    // anything else as an error.
+    private static void CheckSequence(PngScan sc, uint sequence)
+    {
+        if (sequence != sc.NextSequence)
+        {
+            throw new ImageFormatException("APNG chunks are out of sequence.");
+        }
+
+        sc.NextSequence++;
+    }
+
     /// <summary>What the chunk walk of <see cref="ReadInfo"/> has found so far.</summary>
     private sealed class PngScan
     {
@@ -459,6 +486,8 @@ internal sealed class PngDecoder : IImageDecoder
         public bool Animation { get; set; }
 
         public uint NumFrames { get; set; }
+
+        public uint NextSequence { get; set; }
 
         public uint NumPlays { get; set; }
 
@@ -914,9 +943,8 @@ internal sealed class PngDecoder : IImageDecoder
             case 4:
                 if (depth == 16)
                 {
-                    st.Natural = PixelFormat.Rgba16;
-                    c.Mode = PngUnpackMode.Gray16ToRgba;
-                    c.HasAlphaSample = true;
+                    st.Natural = PixelFormat.GrayAlpha16;
+                    c.Mode = PngUnpackMode.Swap16;
                 }
                 else
                 {

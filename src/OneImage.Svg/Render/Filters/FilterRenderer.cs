@@ -72,7 +72,7 @@ internal static class FilterRenderer
         {
             (double rx, double ry, double rw, double rh) = filters[i].Region;
             (double x0, double y0, double x1, double y1) = fs.TransformRect(rx, ry, rx + rw, ry + rh);
-            regions[i] = ToPx(x0, y0, x1, y1);
+            regions[i] = RegionToPx(x0, y0, x1, y1);
             foreach (FePrimitive p in filters[i].Primitives)
             {
                 (double px, double py) = p.ReachIn(sx, sy, regions[i]);
@@ -363,6 +363,7 @@ internal static class FilterRenderer
         }
     }
 
+    // Pixels covered by a rectangle: from the pixel its corner falls in to the pixel its far corner falls in.
     private static PxRect ToPx(double x0, double y0, double x1, double y1)
     {
         int ax = (int)Math.Clamp(Math.Floor(x0), -PxLimit, PxLimit);
@@ -370,6 +371,17 @@ internal static class FilterRenderer
         int bx = (int)Math.Clamp(Math.Ceiling(x1), -PxLimit, PxLimit);
         int by = (int)Math.Clamp(Math.Ceiling(y1), -PxLimit, PxLimit);
         return new PxRect(ax, ay, bx - ax, by - ay);
+    }
+
+    // A filter region: it starts at the pixel its corner falls in and spans the rounded-up size of the rectangle (not up to the pixel its far
+    // corner falls in), so a region 184.3 pixels wide is 185 wide wherever it starts.
+    private static PxRect RegionToPx(double x0, double y0, double x1, double y1)
+    {
+        int ax = (int)Math.Clamp(Math.Floor(x0), -PxLimit, PxLimit);
+        int ay = (int)Math.Clamp(Math.Floor(y0), -PxLimit, PxLimit);
+        int w = (int)Math.Clamp(Math.Ceiling(x1 - x0 - 1e-6), 0, 2L * PxLimit);
+        int h = (int)Math.Clamp(Math.Ceiling(y1 - y0 - 1e-6), 0, 2L * PxLimit);
+        return new PxRect(ax, ay, w, h);
     }
 
     private sealed class Context
@@ -872,7 +884,7 @@ internal static class FilterRenderer
             throw new ImageLimitException("A filter image is placed larger than the filter pixel limit.");
         }
 
-        Rgba32[] scaled = picture.Resize(dest.W, dest.H, Fit.Stretch, filter: ResamplingFilter.Mitchell, linear: false).ToArray<Rgba32>(cancellationToken: c.Cancel);
+        Rgba32[] scaled = picture.Resize(dest.W, dest.H, Fit.Stretch, filter: p.Pixelated ? ResamplingFilter.Nearest : ResamplingFilter.Mitchell, linear: false).ToArray<Rgba32>(cancellationToken: c.Cancel);
         Rgba32[] frame = Pools<Rgba32>.Pool.Rent(rect.W * rect.H);
         try
         {

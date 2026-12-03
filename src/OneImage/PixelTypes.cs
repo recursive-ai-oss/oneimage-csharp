@@ -39,6 +39,16 @@ public readonly record struct GrayAlpha8(byte V, byte A) : IPixel<GrayAlpha8>
     public static PixelFormat Format => PixelFormat.GrayAlpha8;
 }
 
+/// <summary>16-bit gray pixel with straight alpha.</summary>
+/// <param name="V">Luminance.</param>
+/// <param name="A">Alpha.</param>
+[StructLayout(LayoutKind.Sequential)]
+public readonly record struct GrayAlpha16(ushort V, ushort A) : IPixel<GrayAlpha16>
+{
+    /// <inheritdoc/>
+    public static PixelFormat Format => PixelFormat.GrayAlpha16;
+}
+
 /// <summary>8-bit RGB pixel.</summary>
 /// <param name="R">Red.</param>
 /// <param name="G">Green.</param>

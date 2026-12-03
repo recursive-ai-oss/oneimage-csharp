@@ -158,7 +158,8 @@ internal sealed partial class EmfInterpreter
             case 0x401F: _gs.TextHint = flags & 0xFF; EmitHints(); break;
             case 0x4020: _gs.TextContrast = flags & 0xFFF; EmitHints(); break;
             case 0x4021: _gs.Interp = (flags & 0xFF) is 1 or 5 ? ImageInterpolation.Nearest : ImageInterpolation.Bilinear; EmitHints(); break;
-            case 0x4022: _gs.PixelHalf = (flags & 0xFF) is 3 or 4; EmitHints(); break;
+            // [MS-EMFPLUS] 2.1.1.25: HighQuality = 2 and Half = 4 put integers on pixel corners; None = 3 does not.
+            case 0x4022: _gs.PixelHalf = (flags & 0xFF) is 2 or 4; EmitHints(); break;
             case 0x4023: _gs.SourceCopy = (flags & 0xFF) == 1; EmitHints(); break;
             case 0x4024: _gs.CompQuality = flags & 0xFF; EmitHints(); break;
             case 0x4025: PushFrame(r.U32(), false); break;

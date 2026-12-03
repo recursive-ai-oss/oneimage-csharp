@@ -1,3 +1,5 @@
+using System.Globalization;
+using OneImage.Svg.Dom;
 using OneImage.Text;
 
 namespace OneImage.Svg.Render;
@@ -78,7 +80,7 @@ internal sealed class SvgFontSelector
     private readonly bool _system;
     private readonly Dictionary<(Font, long), Font> _sized = [];
     private readonly Dictionary<(FontFamily, FontStyle), Font> _systemProto = [];
-    private readonly Dictionary<(string, int, bool, long), FontChain> _chains = [];
+    private readonly Dictionary<string, FontChain> _chains = [];
 
     public double MediumFontSize { get; }
 
@@ -121,12 +123,16 @@ internal sealed class SvgFontSelector
         || name.Equals("monospace", StringComparison.OrdinalIgnoreCase) || name.Equals("cursive", StringComparison.OrdinalIgnoreCase)
         || name.Equals("fantasy", StringComparison.OrdinalIgnoreCase) || name.Equals("system-ui", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The fonts for a <c>font-family</c> list at a size, in order, as a chain with the fallbacks behind it.</summary>
-    public FontChain Chain(string[] families, int weight, bool italic, double size)
+    /// <summary>
+    /// The fonts for a style's <c>font-family</c> list at a size, in order, as a chain with the fallbacks behind it. A list that names no font
+    /// available here uses the default family (serif) before any fallback, as an unknown family does in a browser.
+    /// </summary>
+    public FontChain Chain(TextStyle ts, double size)
     {
         long sizeBits = BitConverter.DoubleToInt64Bits(size);
-        string key = string.Join('\u0001', families);
-        if (_chains.TryGetValue((key, weight, italic, sizeBits), out FontChain? cached))
+        string key = string.Join('', ts.Families) + "" + ts.Weight + (ts.Italic ? (ts.Oblique ? "o" + ts.SlantAngle.ToString(CultureInfo.InvariantCulture) : "i") : "n")
+            + ts.Stretch.ToString(CultureInfo.InvariantCulture) + (ts.OpticalSizing ? "a" : "x") + VariationKey(ts.Variations) + "" + sizeBits;
+        if (_chains.TryGetValue(key, out FontChain? cached))
         {
             return cached;
         }
@@ -134,12 +140,17 @@ internal sealed class SvgFontSelector
         var fonts = new List<Font>();
         if (size > 0 && double.IsFinite(size))
         {
-            foreach (string family in families)
+            foreach (string family in ts.Families)
             {
-                if (Find(family, weight, italic, size, 0) is { } f && !fonts.Contains(f))
+                if (Find(family, ts.Weight, ts.Italic, size, 0) is { } f && Vary(f, ts, size) is var v && !fonts.Contains(v))
                 {
-                    fonts.Add(f);
+                    fonts.Add(v);
                 }
+            }
+
+            if (fonts.Count == 0 && Find("serif", ts.Weight, ts.Italic, size, 0) is { } d)
+            {
+                fonts.Add(Vary(d, ts, size));
             }
         }
 
@@ -149,8 +160,72 @@ internal sealed class SvgFontSelector
             _chains.Clear();
         }
 
-        _chains[(key, weight, italic, sizeBits)] = chain;
+        _chains[key] = chain;
         return chain;
+    }
+
+    private static string VariationKey((string Tag, float Value)[]? settings)
+    {
+        if (settings is null)
+        {
+            return string.Empty;
+        }
+
+        var sb = new System.Text.StringBuilder();
+        foreach ((string tag, float value) in settings)
+        {
+            sb.Append(tag).Append('=').Append(value.ToString("R", CultureInfo.InvariantCulture)).Append(';');
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Sets a variable font's axes the way CSS Fonts 4 maps properties onto them: <c>wght</c> from font-weight, <c>wdth</c> from font-stretch,
+    /// <c>ital</c> and <c>slnt</c> from font-style, <c>opsz</c> from the font size in pixels (unless font-optical-sizing is none), then every
+    /// pair of font-variation-settings on top. Fonts that are not variable are returned as they are.
+    /// </summary>
+    private static Font Vary(Font font, TextStyle ts, double size)
+    {
+        if (!font.IsVariable)
+        {
+            return font;
+        }
+
+        var settings = new List<(string, float)>(8);
+        if (font.HasVariationAxis("wght"))
+        {
+            settings.Add(("wght", ts.Weight));
+        }
+
+        if (font.HasVariationAxis("wdth"))
+        {
+            settings.Add(("wdth", (float)ts.Stretch));
+        }
+
+        if (font.HasVariationAxis("ital"))
+        {
+            settings.Add(("ital", ts.Italic && !ts.Oblique ? 1 : 0));
+        }
+
+        if (font.HasVariationAxis("slnt"))
+        {
+            // CSS: an oblique angle leans the text right; the axis stores that as a negative number. Italic text on a font without an ital axis leans by the default oblique angle.
+            float angle = ts.Oblique ? (float)ts.SlantAngle : ts.Italic && !font.HasVariationAxis("ital") ? 14 : 0;
+            settings.Add(("slnt", -angle));
+        }
+
+        if (ts.OpticalSizing && font.HasVariationAxis("opsz"))
+        {
+            settings.Add(("opsz", (float)size));
+        }
+
+        if (ts.Variations is { } explicitSettings)
+        {
+            settings.AddRange(explicitSettings);
+        }
+
+        return font.WithVariations(settings);
     }
 
     /// <summary>The fonts behind a chain: the configured fallback families, the generic serif family, then every added font.</summary>

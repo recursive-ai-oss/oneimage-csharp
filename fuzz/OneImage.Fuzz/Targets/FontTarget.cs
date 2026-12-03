@@ -49,6 +49,10 @@ internal static class FontTarget
             }
 
             _ = face.Color?.GetProgram(g);
+
+            // Picture glyphs: the CBLC/CBDT and sbix strike tables and the SVG document list, looked up for every glyph.
+            _ = face.Bitmaps?.TryGet(g, out _);
+            _ = face.SvgGlyphs?.TryGet(g, out _, out _);
         }
 
         ShapeGlyphIds(face);

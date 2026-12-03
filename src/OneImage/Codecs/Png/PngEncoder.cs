@@ -281,7 +281,7 @@ internal sealed class PngEncoder : IImageEncoder
     public IReadOnlyList<PixelFormat> SupportedFormats { get; } =
     [
         PixelFormat.Rgba8, PixelFormat.Rgb8, PixelFormat.Gray8, PixelFormat.GrayAlpha8,
-        PixelFormat.Rgba16, PixelFormat.Rgb16, PixelFormat.Gray16,
+        PixelFormat.Rgba16, PixelFormat.Rgb16, PixelFormat.Gray16, PixelFormat.GrayAlpha16,
     ];
 
     public bool SupportsMultipleFrames => true;
@@ -365,6 +365,7 @@ internal sealed class PngEncoder : IImageEncoder
             (true, false, false) => PixelFormat.Gray8,
             (true, true, false) => PixelFormat.GrayAlpha8,
             (true, false, true) => PixelFormat.Gray16,
+            (true, true, true) => PixelFormat.GrayAlpha16,
             (false, false, false) => PixelFormat.Rgb8,
             (false, true, false) => PixelFormat.Rgba8,
             (false, false, true) => PixelFormat.Rgb16,
@@ -554,6 +555,11 @@ internal sealed class PngEncoder : IImageEncoder
         if (f == PixelFormat.Gray16)
         {
             return (0, 16);
+        }
+
+        if (f == PixelFormat.GrayAlpha16)
+        {
+            return (4, 16);
         }
 
         if (f == PixelFormat.Rgb8)

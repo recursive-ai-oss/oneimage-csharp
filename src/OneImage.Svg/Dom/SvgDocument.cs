@@ -97,7 +97,7 @@ internal sealed class SvgDocument
         "marker-end", "marker-mid", "marker-start", "mask", "mask-type", "opacity", "overflow", "paint-order", "pointer-events",
         "shape-rendering", "stop-color", "stop-opacity", "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin",
         "stroke-miterlimit", "stroke-opacity", "stroke-width", "text-anchor", "text-decoration", "text-rendering", "transform-box",
-        "transform-origin", "unicode-bidi", "vector-effect", "visibility", "word-spacing", "writing-mode", "font", "kerning", "font-variant-caps", "white-space",
+        "transform-origin", "unicode-bidi", "vector-effect", "visibility", "word-spacing", "writing-mode", "kerning", "font-variant-caps", "white-space",
     };
 
     private static bool HasCharacterData(XmlElement x)

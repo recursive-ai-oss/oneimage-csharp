@@ -246,13 +246,8 @@ internal sealed partial class EmfInterpreter
         }
 
         PlusFinish();
-        while (_saved.Count > 0)
-        {
-            // Leave the stream balanced for consumers.
-            _saved.Pop();
-            Emit(new RestoreStateCommand());
-        }
-
+        // Saved states still open at the end are left as they are, as GDI does when a file ends without restoring them.
+        _saved.Clear();
         return _out;
     }
 
