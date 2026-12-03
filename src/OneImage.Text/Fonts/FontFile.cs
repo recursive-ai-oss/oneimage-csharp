@@ -48,7 +48,15 @@ internal static class FontFile
             int count = Translate(() => OneFont.FontFace.GetFaceCount(data));
             for (int i = 0; i < count; i++)
             {
-                faces.Add(Load(data, i));
+                try
+                {
+                    faces.Add(Load(data, i));
+                }
+                catch (FontFormatException) when (count == 1 && BitmapOnlyFont.TryAddEmptyOutlines(data, out byte[] patched))
+                {
+                    // A font that draws only pictures: loaded with empty outlines.
+                    faces.Add(Load(patched, 0));
+                }
             }
         }
 

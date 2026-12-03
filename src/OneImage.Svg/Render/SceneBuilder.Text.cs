@@ -105,7 +105,7 @@ internal sealed partial class SceneBuilder
 
     private TSpan NewSpan(TextModel m, SvgElement el, in SvgStyle st, TextStyle ts, TSpan? parent, bool isPath)
     {
-        FontChain chain = _fonts.Chain(ts.Families, ts.Weight, ts.Italic, st.FontSize);
+        FontChain chain = _fonts.Chain(ts, st.FontSize);
         var span = new TSpan
         {
             Id = m.Spans.Count,

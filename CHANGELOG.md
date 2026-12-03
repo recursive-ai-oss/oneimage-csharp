@@ -7,6 +7,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `PdfRenderLimits.MaxFilterChain` (default 16): the longest `/Filter` chain a stream may name.
+- SVG text uses variable fonts: the `wght`, `wdth`, `ital`, `slnt` and `opsz` axes follow `font-weight`, `font-stretch`, `font-style` (`oblique <angle>`) and the font size, as CSS Fonts 4 maps them, and `font-variation-settings` (and `font-optical-sizing`) is applied on top. `font-stretch` is now parsed (keywords, percentages, `wider` and `narrower`). Outlines and advances vary through `fvar`, `gvar`, `avar`, `HVAR` and `MVAR`.
+- SVG text draws color fonts: COLR version 1 glyphs, OpenType `SVG ` glyph documents (rendered by the package's own renderer under its limits) and CBDT and sbix bitmap glyphs now replace the plain outline. Fonts that are only pictures (CBDT or sbix without outlines, the usual Noto Color Emoji bitmap build) load.
+
+### Changed
+
+- `RecursiveAI.OneImage.Text` requires `RecursiveAI.OneFont` 1.6.0 or later (was 1.4.0). OneFont 1.6.0 shapes Myanmar text differently from 1.4.0.
+- A `font-family` list in SVG text with no available family now uses the generic `serif` family before the `FallbackFamilies`, as an unknown family does in a browser.
 
 ### Fixed
 
@@ -18,6 +25,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `RecursiveAI.OneImage.Pdf`: a soft mask's transfer function (`/TR`) is applied (before it was treated as the identity), and a shading pattern's `/ExtGState` alpha (`ca`, `CA`) and blend mode are applied while the pattern paints.
 - `RecursiveAI.OneImage.Pdf`: a page whose content stream (or a form or image XObject reachable from its resources) named a filter 100,000 times kept the reader busy for minutes, because decoding a chain costs more than linear time and memory in its length. Such a page now fails at once with `ImageLimitException`; real files use one to four filters.
 - APNG: an animation whose frame count times its canvas size exceeds `ImageLimits.MaxTotalPixels` is refused when the `acTL` chunk is read, before any later chunk is parsed.
+- The `font` shorthand was applied as an SVG attribute (`<text font="bold 64 Noto Sans">`); like browsers it is now honored only as a CSS property (`style`, style sheets).
 
 ## [1.11.3] - 2026-12-03
 

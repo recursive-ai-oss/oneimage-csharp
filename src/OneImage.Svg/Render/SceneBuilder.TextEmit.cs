@@ -190,6 +190,11 @@ internal sealed partial class SceneBuilder
                 continue;
             }
 
+            if (HasPictureGlyphs(p.Font.Face.Data) && TryAddColorGlyphs(p, PaintOfSpan(p.Span, f, ctm, ref bbox), ctm, clip, first))
+            {
+                continue;
+            }
+
             Path outline = p.Outline;
             if (outline.IsEmpty)
             {
