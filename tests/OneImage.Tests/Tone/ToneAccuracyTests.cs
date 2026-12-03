@@ -21,7 +21,7 @@ public class ToneAccuracyTests
             yield return [$"levels lin={lin}", lin, (Func<Image, Image>)(i => i.Levels(0.1, 0.9, 1.4, 0.05, 0.95, ColorChannel.All, lin)), (Func<double, double>)(v => 0.05 + (0.9 * Math.Pow(Clamp01((v - 0.1) / 0.8), 1 / 1.4)))];
             yield return [$"invert lin={lin}", lin, (Func<Image, Image>)(i => i.Invert(lin)), (Func<double, double>)(v => 1 - v)];
             yield return [$"posterize lin={lin}", lin, (Func<Image, Image>)(i => i.Posterize(6, lin)), (Func<double, double>)(v => Math.Floor((Clamp01(v) * 5) + 0.5) / 5)];
-            yield return [$"threshold lin={lin}", lin, (Func<Image, Image>)(i => i.Threshold(0.4, true, lin)), (Func<double, double>)(v => v >= 0.4 ? 1 : 0)];
+            yield return [$"threshold lin={lin}", lin, (Func<Image, Image>)(i => i.Threshold(0.4, true, lin)), (Func<double, double>)(v => (lin ? (v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4)) : v) >= 0.4 ? 1 : 0)];
         }
     }
 
