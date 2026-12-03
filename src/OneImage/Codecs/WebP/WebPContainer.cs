@@ -84,6 +84,7 @@ internal static class WebPContainer
         long totalMeta = 0;
         long pos = 12;
         bool sawVp8X = false;
+        bool sawAnim = false;
         bool still = false;
         long alphaOffset = 0;
         int alphaLength = 0;
@@ -135,6 +136,8 @@ internal static class WebPContainer
                     {
                         throw new ImageFormatException("Invalid ANIM chunk.");
                     }
+
+                    sawAnim = true;
 
                     {
                         Span<byte> b = scratch[..6];
@@ -228,6 +231,12 @@ internal static class WebPContainer
         if (info.Frames.Count == 0)
         {
             throw new ImageFormatException("The WebP file contains no image data.");
+        }
+
+        // RFC 9649 2.7.1.1: the ANIM chunk MUST appear when the animation flag is set.
+        if (info.Animated && sawVp8X && !sawAnim)
+        {
+            throw new ImageFormatException("The animation flag is set but the file has no ANIM chunk.");
         }
 
         if (info.Animated && sawVp8X)

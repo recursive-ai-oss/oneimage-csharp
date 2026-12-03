@@ -7,9 +7,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `PdfRenderLimits.MaxFilterChain` (default 16): the longest `/Filter` chain a stream may name.
+- `PixelFormat.GrayAlpha16` and the `GrayAlpha16` pixel struct: 16-bit gray with straight alpha. PNG colour type 4 at 16 bits now decodes to it (it was widened to `Rgba16`; reading as `Rgba64` gives the same values) and encodes from it, and TIFF reads and writes it.
 
 ### Fixed
 
+- PNG: the orientation in an `eXIf` chunk is now reported in `ImageMetadata.Orientation`, as for JPEG, TIFF and WebP. With auto-orientation off, saving to PNG, JPEG, WebP or TIFF keeps that orientation in the saved EXIF, so a viewer still turns the unrotated pixels upright (it was reset to 1).
+- `ExifData`: Orientation, the image dimensions and the IFD and GPS altitude-reference tags are read only with the types EXIF 2.32 gives them; an Orientation stored as LONG now reads as `null`.
+- TIFF: 16-bit gray with an alpha extra sample (associated or unassociated) is decoded and identified instead of refused.
+- APNG: `fcTL` and `fdAT` chunks whose sequence numbers are not 0, 1, 2, ... in file order are refused (`ImageFormatException`), as the PNG specification asks.
+- WebP: a VP8X file whose animation flag is set but that has no `ANIM` chunk is refused (RFC 9649, section 2.7.1.1).
+- BMP: a 56-byte `BITMAPV3INFOHEADER` with `BI_BITFIELDS` applies its alpha mask (the pixels were opaque).
+- ICO: a directory entry whose size runs past the end of the file is refused; before, the data that was there was decoded.
 - `RecursiveAI.OneImage.Pdf`: setting `PdfImageCodecs.Jbig2` or `PdfImageCodecs.Jpx` to `null` now takes effect for every `PdfFormat` created afterwards, even in a process where another format had already registered the decoder in OnePDF's shared registry. Each format draws with its own copy of the registry.
 - `RecursiveAI.OneImage.Pdf`: an ICCBased RGB space whose profile merely has "sRGB" in its name (a linear-light sRGB profile, or a matrix profile with a sampled transfer curve) is converted through the profile instead of being drawn as DeviceRGB.
 - `RecursiveAI.OneImage.Pdf`: `PdfRenderOptions.Dpi` above 100,000 no longer throws `ArgumentOutOfRangeException` from the `PdfFormat` constructor; a resolution that makes the page too large fails with `ImageLimitException` when the image is loaded, as documented.

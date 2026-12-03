@@ -76,6 +76,9 @@ public sealed class ExifData
         }
     }
 
+    // EXIF 2.32 types these tags SHORT or LONG; any other type reads as absent.
+    private static bool IsShortOrLong(TiffEntry e) => e.Type is 3 or 4;
+
     private void Read(TiffReader t)
     {
         var seen = new HashSet<uint>();
@@ -89,7 +92,7 @@ public sealed class ExifData
             switch (e.Tag)
             {
                 case 0x0112:
-                    int? o = t.Int(e);
+                    int? o = e.Type == 3 ? t.Int(e) : null;
                     Orientation = o is >= 1 and <= 8 ? o : null;
                     break;
                 case 0x010F:
@@ -105,16 +108,16 @@ public sealed class ExifData
                     dateTime = t.Text(e);
                     break;
                 case 0x0100:
-                    w0 = t.Int(e);
+                    w0 = IsShortOrLong(e) ? t.Int(e) : null;
                     break;
                 case 0x0101:
-                    h0 = t.Int(e);
+                    h0 = IsShortOrLong(e) ? t.Int(e) : null;
                     break;
                 case 0x8769:
-                    exifIfd = (uint)(t.Int(e) ?? 0);
+                    exifIfd = e.Type is 4 or 13 ? (uint)(t.Int(e) ?? 0) : 0;
                     break;
                 case 0x8825:
-                    gpsIfd = (uint)(t.Int(e) ?? 0);
+                    gpsIfd = e.Type is 4 or 13 ? (uint)(t.Int(e) ?? 0) : 0;
                     break;
             }
         }
@@ -134,10 +137,10 @@ public sealed class ExifData
                         digitized = t.Text(e);
                         break;
                     case 0xA002:
-                        px = t.Int(e);
+                        px = IsShortOrLong(e) ? t.Int(e) : null;
                         break;
                     case 0xA003:
-                        py = t.Int(e);
+                        py = IsShortOrLong(e) ? t.Int(e) : null;
                         break;
                 }
             }
@@ -170,7 +173,7 @@ public sealed class ExifData
                         lon = t.Rationals(e, 3);
                         break;
                     case 5:
-                        below = t.Int(e) == 1;
+                        below = e.Type == 1 && t.Int(e) == 1;
                         break;
                     case 6:
                         alt = t.Rationals(e, 1)?[0];
