@@ -64,6 +64,18 @@ public class LoadingTests
     }
 
     [Fact]
+    public void AddOnACollectionAddsEveryFaceAndReturnsTheFirstFamily()
+    {
+        string path = TestFonts.PathOf(TestFonts.Collection);
+        var viaAdd = new FontCollection();
+        var viaAll = new FontCollection();
+        FontFamily first = viaAdd.Add(path);
+        IReadOnlyList<FontFamily> all = viaAll.AddCollection(path);
+        Assert.Equal(all[0].Name, first.Name);
+        Assert.Equal(viaAll.Sum(f => f.GetAvailableStyles().Count), viaAdd.Sum(f => f.GetAvailableStyles().Count));
+    }
+
+    [Fact]
     public void AddAcceptsPathStreamAndMemory()
     {
         byte[] bytes = TestFonts.Bytes(TestFonts.Regular);

@@ -90,7 +90,7 @@ internal sealed class ConvertNode : Node
             input.Width,
             input.Height,
             format,
-            new OpDescriptor("convert", new OpParameter("model", format.Model.ToString()), new OpParameter("sample", format.Sample.ToString()), new OpParameter("alpha", format.Alpha.ToString())),
+            new OpDescriptor("convert", new OpParameter("model", format.Model.ToString().ToLowerInvariant()), new OpParameter("sample", format.Sample.ToString().ToLowerInvariant()), new OpParameter("alpha", format.Alpha.ToString().ToLowerInvariant())),
             input)
     {
         _kernel = KernelRegistry.Get<ConvertRowKernel>("convert");

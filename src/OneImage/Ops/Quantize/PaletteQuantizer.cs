@@ -70,8 +70,8 @@ internal sealed class QuantizeNode : Node
     // The quantizer is named only when it is not the default, so graphs of the default stay as they were.
     private static OpDescriptor Describe(int colors, Dither dither, QuantizeAlpha alpha, Quantizer quantizer) =>
         quantizer == Quantizer.Wu
-            ? new OpDescriptor("quantize", new OpParameter("colors", (long)colors), new OpParameter("dither", dither.ToString()), new OpParameter("alpha", alpha.ToString()))
-            : new OpDescriptor("quantize", new OpParameter("colors", (long)colors), new OpParameter("dither", dither.ToString()), new OpParameter("alpha", alpha.ToString()), new OpParameter("quantizer", quantizer.ToString()));
+            ? new OpDescriptor("quantize", new OpParameter("colors", (long)colors), new OpParameter("dither", dither.ToString().ToLowerInvariant()), new OpParameter("alpha", alpha.ToString().ToLowerInvariant()))
+            : new OpDescriptor("quantize", new OpParameter("colors", (long)colors), new OpParameter("dither", dither.ToString().ToLowerInvariant()), new OpParameter("alpha", alpha.ToString().ToLowerInvariant()), new OpParameter("quantizer", quantizer.ToString().ToLowerInvariant()));
 
     public override bool Cacheable => false;
 

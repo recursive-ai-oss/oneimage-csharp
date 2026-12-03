@@ -872,7 +872,7 @@ internal static class FilterRenderer
             throw new ImageLimitException("A filter image is placed larger than the filter pixel limit.");
         }
 
-        Rgba32[] scaled = picture.Resize(dest.W, dest.H, Fit.Stretch, filter: ResamplingFilter.Mitchell, linear: false).ToArray<Rgba32>(cancellationToken: c.Cancel);
+        Rgba32[] scaled = picture.Resize(dest.W, dest.H, Fit.Stretch, filter: p.Pixelated ? ResamplingFilter.Nearest : ResamplingFilter.Mitchell, linear: false).ToArray<Rgba32>(cancellationToken: c.Cancel);
         Rgba32[] frame = Pools<Rgba32>.Pool.Rent(rect.W * rect.H);
         try
         {

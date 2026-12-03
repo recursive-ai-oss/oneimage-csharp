@@ -421,7 +421,7 @@ internal sealed class ConvertStep(PixelFormat target) : ToneStep
     public override string Name => "convert";
 
     public override OpParameter[] Parameters() =>
-        [P("model", target.Model.ToString()), P("sample", target.Sample.ToString()), P("alpha", target.Alpha.ToString())];
+        [P("model", target.Model.ToString().ToLowerInvariant()), P("sample", target.Sample.ToString().ToLowerInvariant()), P("alpha", target.Alpha.ToString().ToLowerInvariant())];
 
     public override PixelFormat Output(PixelFormat input) => target;
 

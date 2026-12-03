@@ -36,7 +36,7 @@ public class QuantizeTests
     {
         Assert.Equal(PixelFormat.Rgba8, Photo().Quantize(16).Format);
         Assert.Equal(PixelFormat.Rgb8, Photo().ConvertTo(PixelFormat.Rgb8).Quantize(16).Format);
-        Assert.Contains("quantize(colors=16, dither=FloydSteinberg, alpha=Full)", Photo().Quantize(16, Dither.FloydSteinberg).DescribeGraph());
+        Assert.Contains("quantize(colors=16, dither=floydsteinberg, alpha=full)", Photo().Quantize(16, Dither.FloydSteinberg).DescribeGraph());
     }
 
     [Fact]

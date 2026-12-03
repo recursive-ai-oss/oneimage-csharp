@@ -337,11 +337,6 @@ internal sealed class TiffFrame
         }
         else if (wide)
         {
-            if (hasAlpha && model == ColorModel.Gray)
-            {
-                throw new ImageFormatException("16-bit gray+alpha TIFF is not supported.");
-            }
-
             if (hasAlpha)
             {
                 // There is no premultiplied 16-bit format, so associated alpha is converted to straight on read.

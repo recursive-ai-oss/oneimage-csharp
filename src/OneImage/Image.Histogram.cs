@@ -11,7 +11,7 @@ public sealed partial class Image
     /// applied to every R, G and B value as it stands, so a channel that is dark compared with the luminance is lifted with it. Synchronized,
     /// each pixel is multiplied by <c>curve(Y) / Y</c> instead (clamped at 255), which moves its luminance onto the curve and keeps the ratios
     /// between its channels. Alpha is untouched. A black pixel stays black.</para>
-    /// <para>Graph descriptor: <c>autoLevel(syncChannels)</c>.</para>
+    /// <para>Graph descriptor: <c>auto_level(sync_channels)</c>.</para>
     /// </remarks>
     /// <param name="syncChannels">Scale the three channels together by the luminance gain (default <see langword="true"/>); otherwise apply the curve to each channel value.</param>
     /// <returns>The adjusted image.</returns>
@@ -32,7 +32,7 @@ public sealed partial class Image
     /// pixels after the pixel in each direction, with <c>s = max(1, width / 16)</c>, clipped at the image edge (the mean is over the
     /// pixels that exist). The window sums come from an integral image built per tile over the tile plus its margin, so cost grows with
     /// the square of the window for very wide images. Pixels are 8-bit RGBA; alpha takes part only through the result colors.</para>
-    /// <para>The result is <see cref="PixelFormat.Rgba8"/>. Graph descriptor: <c>adaptiveThreshold(upper, lower, limit)</c>.</para>
+    /// <para>The result is <see cref="PixelFormat.Rgba8"/>. Graph descriptor: <c>adaptive_threshold(upper, lower, limit)</c>.</para>
     /// </remarks>
     /// <param name="upper">The color for bright pixels (default opaque white).</param>
     /// <param name="lower">The color for dark pixels (default opaque black).</param>

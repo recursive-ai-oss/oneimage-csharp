@@ -319,3 +319,20 @@ public class MiddlewareTests
         Assert.Equal(50, img.Width);
     }
 }
+
+public class CanonicalCommandTests
+{
+    [Fact]
+    public void RmodeStretchIsTheSameCommandAsFitStretch()
+    {
+        var options = new OneImageOptions();
+        ImageConfiguration config = ImageConfiguration.Default;
+        string Canonical(params (string, string)[] pairs) =>
+            CommandParser.Normalize(pairs.ToDictionary(p => p.Item1, p => p.Item2), options, config).ToCanonicalString();
+
+        string viaMode = Canonical(("width", "20"), ("height", "16"), ("mode", "stretch"));
+        string viaFit = Canonical(("width", "20"), ("height", "16"), ("fit", "stretch"));
+        Assert.Equal(viaFit, viaMode);
+        Assert.Contains("up=0", viaMode, StringComparison.Ordinal);
+    }
+}

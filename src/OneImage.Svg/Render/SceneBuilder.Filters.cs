@@ -1003,30 +1003,48 @@ internal sealed partial class SceneBuilder
             // any of its four values measures the others as 0, 0, 100%, 100% of it); every other primitive's measure the filter region, which
             // is what the reference renderer does and what leaves a subregion that sets none equal to the region.
             Box b = box!.Value;
-            (double ox, double oy, double ow, double oh) = e.Name is "feFlood" or "feOffset" or "feImage" ? (b.X, b.Y, b.W, b.H) : (region.X, region.Y, region.W, region.H);
-            if (e.Attr("x") is not null || e.Attr("y") is not null || e.Attr("width") is not null || e.Attr("height") is not null)
+            bool setsAny = e.Attr("x") is not null || e.Attr("y") is not null || e.Attr("width") is not null || e.Attr("height") is not null;
+            if (e.Name is "feFlood" or "feOffset" or "feImage")
             {
-                (x, y, w, h) = (ox, oy, ow, oh);
-            }
+                (double ox, double oy, double ow, double oh) = (b.X, b.Y, b.W, b.H);
+                if (setsAny)
+                {
+                    (x, y, w, h) = (ox, oy, ow, oh);
+                }
 
-            if (e.Attr("x") is { } ax && Length.TryParse(ax, out Length lx))
-            {
-                x = ox + (FractionOf(lx) * ow);
-            }
+                if (e.Attr("x") is { } ax && Length.TryParse(ax, out Length lx))
+                {
+                    x = ox + (FractionOf(lx) * ow);
+                }
 
-            if (e.Attr("y") is { } ay && Length.TryParse(ay, out Length ly))
-            {
-                y = oy + (FractionOf(ly) * oh);
-            }
+                if (e.Attr("y") is { } ay && Length.TryParse(ay, out Length ly))
+                {
+                    y = oy + (FractionOf(ly) * oh);
+                }
 
-            if (e.Attr("width") is { } aw && Length.TryParse(aw, out Length lw))
-            {
-                w = FractionOf(lw) * ow;
-            }
+                if (e.Attr("width") is { } aw && Length.TryParse(aw, out Length lw))
+                {
+                    w = FractionOf(lw) * ow;
+                }
 
-            if (e.Attr("height") is { } ah && Length.TryParse(ah, out Length lh))
+                if (e.Attr("height") is { } ah && Length.TryParse(ah, out Length lh))
+                {
+                    h = FractionOf(lh) * oh;
+                }
+            }
+            else if (setsAny)
             {
-                h = FractionOf(lh) * oh;
+                // The reference renderings scale the filter region itself by the fractions (x, y default to 0, width and height to 1) and
+                // then move it by x and y: left = region.x * width + x, right = left + region.width * width. This is not the box-relative
+                // reading of the specification; it is what the references show, and a subregion that sets none equals the region.
+                double fx = e.Attr("x") is { } ax && Length.TryParse(ax, out Length lx) ? FractionOf(lx) : 0;
+                double fy = e.Attr("y") is { } ay && Length.TryParse(ay, out Length ly) ? FractionOf(ly) : 0;
+                double fw = e.Attr("width") is { } aw && Length.TryParse(aw, out Length lw) ? FractionOf(lw) : 1;
+                double fh = e.Attr("height") is { } ah && Length.TryParse(ah, out Length lh) ? FractionOf(lh) : 1;
+                x = (region.X * fw) + fx;
+                y = (region.Y * fh) + fy;
+                w = region.W * fw;
+                h = region.H * fh;
             }
         }
         else
@@ -1218,7 +1236,7 @@ internal sealed partial class SceneBuilder
             try
             {
                 Image picture = Image.Load(bytes, new LoadOptions { Configuration = RasterConfig(), AutoOrient = true });
-                return new FeImage { Linear = linear, Picture = picture, Aspect = AspectRatio.Parse(e.Attr("preserveAspectRatio")), SubX = sx, SubY = sy, SubW = sw, SubH = sh, EmptySub = empty };
+                return new FeImage { Linear = linear, Picture = picture, Pixelated = DefinedStyle(e).Pixelated, Aspect = AspectRatio.Parse(e.Attr("preserveAspectRatio")), SubX = sx, SubY = sy, SubW = sw, SubH = sh, EmptySub = empty };
             }
             catch (ImageFormatException)
             {

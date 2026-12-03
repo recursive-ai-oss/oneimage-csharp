@@ -98,7 +98,7 @@ internal sealed class EdgeDetectNode : Node
             OutputFormat(input.Format, grayscale),
             new OpDescriptor(
                 "detect_edges",
-                new OpParameter("detector", detector.ToString()),
+                new OpParameter("detector", detector.ToString().ToLowerInvariant()),
                 new OpParameter("grayscale", grayscale),
                 new OpParameter("edge", edge.ToString().ToLowerInvariant())),
             input)

@@ -7,3 +7,4 @@ testdata/pdf/** binary
 tests/testdata/png/pages/** binary
 tests/testdata/compression/valid-long-codes-* binary
 tests/testdata/metafile/** binary
+tests/testdata/kitfix/** binary

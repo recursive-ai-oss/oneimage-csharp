@@ -75,6 +75,9 @@ public readonly struct PixelFormat : IEquatable<PixelFormat>
     /// <summary>Gets 16-bit gray.</summary>
     public static PixelFormat Gray16 { get; } = new(ColorModel.Gray, SampleType.U16);
 
+    /// <summary>Gets 16-bit gray with straight alpha.</summary>
+    public static PixelFormat GrayAlpha16 { get; } = new(ColorModel.Gray, SampleType.U16, AlphaMode.Straight);
+
     /// <summary>Gets 32-bit float gray.</summary>
     public static PixelFormat GrayF32 { get; } = new(ColorModel.Gray, SampleType.F32);
 

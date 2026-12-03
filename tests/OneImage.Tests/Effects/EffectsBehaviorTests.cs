@@ -333,7 +333,7 @@ public class EffectsBehaviorTests
         Assert.Contains("gaussian_sharpen", Source().GaussianSharpen().DescribeGraph());
         string edges = Source().DetectEdges(EdgeDetector.Kirsch, false).DescribeGraph();
         Assert.Contains("detect_edges", edges);
-        Assert.Contains("Kirsch", edges);
+        Assert.Contains("kirsch", edges);
     }
 
     [Fact]
