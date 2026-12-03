@@ -72,6 +72,9 @@ internal sealed class Raster
 
     public int MaxTileY { get; private set; } = -1;
 
+    /// <summary>Whether non-zero anti-aliased coverage comes from the union of the contours at pixel level (see <see cref="Path.UnionCoverage"/>).</summary>
+    public bool UnionCoverage { get; private set; }
+
     public int EdgeCount => _count;
 
     public ReadOnlySpan<Edge> Edges => _edges.AsSpan(0, _count);
@@ -86,7 +89,9 @@ internal sealed class Raster
     public static Raster Build(Path path, Matrix3x2 matrix, int width, int height, double tolerance)
     {
         FlatPath flat = Flattener.Flatten(path, matrix, tolerance, (0, 0, width, height));
-        return Fill(new Raster(width, height), flat);
+        Raster r = Fill(new Raster(width, height), flat);
+        r.UnionCoverage = path.UnionCoverage;
+        return r;
     }
 
     /// <summary>
@@ -119,7 +124,9 @@ internal sealed class Raster
             }
 
             r.Reset(width, height);
-            return Fill(r, flat);
+            r = Fill(r, flat);
+            r.UnionCoverage = path.UnionCoverage;
+            return r;
         }
         finally
         {
@@ -160,6 +167,7 @@ internal sealed class Raster
         _minY = float.MaxValue;
         _maxY = float.MinValue;
         _rightClipped = false;
+        UnionCoverage = false;
         MinTileX = 0;
         MaxTileX = -1;
         MinTileY = 0;

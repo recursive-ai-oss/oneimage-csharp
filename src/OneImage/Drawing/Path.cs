@@ -37,10 +37,11 @@ public sealed class Path
 
     private RectangleF? _bounds;
 
-    internal Path(byte[] verbs, float[] coords)
+    internal Path(byte[] verbs, float[] coords, bool unionCoverage = false)
     {
         Verbs = verbs;
         Coords = coords;
+        UnionCoverage = unionCoverage;
     }
 
     /// <summary>Gets the path with no figures.</summary>
@@ -49,6 +50,14 @@ public sealed class Path
     internal byte[] Verbs { get; }
 
     internal float[] Coords { get; }
+
+    /// <summary>
+    /// True for the outline of a stroke whose contours overlap so much that merging them into a union would cost more than the
+    /// stroke is worth (see <c>StrokeBuilder</c>). Filled non-zero with anti-aliasing, such a path takes its coverage from the union of
+    /// its contours at pixel level instead (see <c>TileRasterizer</c>), which needs no merge. The flag follows transforms and
+    /// combinations of the path.
+    /// </summary>
+    internal bool UnionCoverage { get; }
 
     /// <summary>Gets a value indicating whether the path has no figures.</summary>
     public bool IsEmpty => Verbs.Length == 0;
@@ -366,7 +375,7 @@ public sealed class Path
             c[i + 1] = p.Y;
         }
 
-        return new Path(Verbs, c);
+        return new Path(Verbs, c, UnionCoverage);
     }
 
     /// <summary>Moves the path.</summary>
