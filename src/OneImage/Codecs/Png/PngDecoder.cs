@@ -365,6 +365,12 @@ internal sealed class PngDecoder : IImageDecoder
                         {
                             throw new ImageLimitException($"Frame count {sc.NumFrames} exceeds the limit of {limits.MaxFrames}.");
                         }
+
+                        // Every APNG frame is composited on the full canvas, so the header already decides the total.
+                        if (sc.Animation && (decimal)sc.NumFrames * st.Width * st.Height > limits.MaxTotalPixels)
+                        {
+                            throw new ImageLimitException($"Total pixel count exceeds the limit of {limits.MaxTotalPixels}.");
+                        }
                     }
                 }
                 else

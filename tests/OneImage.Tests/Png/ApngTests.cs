@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace OneImage.Tests.Png;
 
 public class ApngTests
@@ -228,5 +230,17 @@ public class ApngTests
         var frames = new MiniPng.Frame[] { new(5, 5, 4, 4, MiniPng.Rgba(4, 4, 1, 1, 1, 255)) };
         byte[] file = MiniPng.Apng(8, 8, frames);
         Assert.Throws<ImageFormatException>(() => PngFormat.Instance.Decoder!.ReadInfo(new MemoryStream(file), ImageLimits.Default));
+    }
+
+    [Fact]
+    public void AnimationTooLargeForTheTotalPixelLimitIsRefusedAtTheAnimationControlChunk()
+    {
+        // 1,200 frames on a 4000 x 4000 canvas is 19 billion pixels; the file stops right after acTL, so only the header can say no.
+        byte[] actl = new byte[8];
+        BinaryPrimitives.WriteUInt32BigEndian(actl, 1200);
+        byte[] file = MiniPng.Concat(MiniPng.Signature, MiniPng.Chunk("IHDR", MiniPng.Ihdr(4000, 4000)), MiniPng.Chunk("acTL", actl));
+        var limits = new ImageLimits { MaxFrames = 5000 };
+        var ex = Assert.Throws<ImageLimitException>(() => PngFormat.Instance.Decoder!.ReadInfo(new MemoryStream(file), limits));
+        Assert.Contains("Total pixel count", ex.Message);
     }
 }

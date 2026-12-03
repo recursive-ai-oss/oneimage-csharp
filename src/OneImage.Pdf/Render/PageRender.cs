@@ -89,6 +89,7 @@ internal sealed class PageRender
                     GenerateAppearances = _options.GenerateAppearances,
                     Scale = 1,
                 };
+                FilterChains.Check(_page, _options.Limits.MaxFilterChain);
                 var probe = new InfoProbe(list);
                 _page.Interpret(probe, o, ct);
                 _info = probe.Info;
@@ -99,6 +100,11 @@ internal sealed class PageRender
                 Exception mapped = PdfErrors.Map(ex);
                 _failure = ExceptionDispatchInfo.Capture(mapped);
                 throw mapped;
+            }
+            catch (ImageLimitException ex)
+            {
+                _failure = ExceptionDispatchInfo.Capture(ex);
+                throw;
             }
         }
     }
