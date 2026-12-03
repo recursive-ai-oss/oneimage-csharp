@@ -231,7 +231,7 @@ internal sealed class DitherNode : Node
             input.Format.HasAlpha || HasTranslucentEntry(paletteRgba) ? PixelFormat.Rgba8 : PixelFormat.Rgb8,
             new OpDescriptor(
                 "dither",
-                new OpParameter("dither", dither.ToString()),
+                new OpParameter("dither", dither.ToString().ToLowerInvariant()),
                 new OpParameter("scale", (double)scale),
                 new OpParameter("match", coarse ? "fast" : "exact"),
                 new OpParameter("palette", Convert.ToHexString(paletteRgba))),

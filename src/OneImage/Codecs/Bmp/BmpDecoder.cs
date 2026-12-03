@@ -242,7 +242,8 @@ internal sealed class BmpDecoder : IImageDecoder
                 tableStart += n;
             }
 
-            if (size < 108 && comp == 3)
+            // The 56-byte BITMAPV3INFOHEADER carries a fourth mask, which is the alpha mask; the 40- and 52-byte headers have none.
+            if (size < 56 && comp == 3)
             {
                 st.MaskA = 0;
             }

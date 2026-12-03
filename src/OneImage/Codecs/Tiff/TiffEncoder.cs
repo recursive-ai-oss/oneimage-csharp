@@ -15,7 +15,7 @@ internal sealed class TiffEncoder : IImageEncoder
     public IReadOnlyList<PixelFormat> SupportedFormats { get; } =
     [
         PixelFormat.Rgb8, PixelFormat.Rgba8, PixelFormat.Gray8, PixelFormat.GrayAlpha8,
-        PixelFormat.Rgb16, PixelFormat.Rgba16, PixelFormat.Gray16,
+        PixelFormat.Rgb16, PixelFormat.Rgba16, PixelFormat.Gray16, PixelFormat.GrayAlpha16,
         PixelFormat.RgbF32, PixelFormat.RgbaF32, PixelFormat.GrayF32,
         PixelFormat.Cmyk8, PixelFormat.Cmyk16,
     ];

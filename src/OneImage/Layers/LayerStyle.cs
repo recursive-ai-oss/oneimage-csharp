@@ -184,7 +184,7 @@ public abstract class LayerEffect
 
 /// <summary>
 /// A shadow cast by the layer onto what is below it: the layer's shape, moved away from the light by <see cref="Distance"/>, grown by
-/// <see cref="Spread"/>, blurred by <see cref="Size"/> and filled with <see cref="LayerEffect.Color"/>. Defaults: Multiply, 75 %, black,
+/// <see cref="Spread"/>, blurred by what is left of <see cref="Size"/> and filled with <see cref="LayerEffect.Color"/>. Defaults: Multiply, 75 %, black,
 /// light from 120°, distance 5, spread 0, size 5.
 /// </summary>
 public sealed class DropShadowEffect : LayerEffect
@@ -210,7 +210,7 @@ public sealed class DropShadowEffect : LayerEffect
     /// <summary>Gets how far the shadow is moved from the shape, in pixels (0 to 30000).</summary>
     public float Distance { get => _distance; init => _distance = CheckRange(value, MaxDistance, nameof(Distance)); }
 
-    /// <summary>Gets how much the shape grows before it is blurred, from 0 to 1 (a fraction of <see cref="Size"/>).</summary>
+    /// <summary>Gets how much the shape grows, from 0 to 1 (a fraction of <see cref="Size"/>). The blur then uses only the rest of the size, as in Photoshop, so the edge sharpens as spread rises and at 1 it is hard.</summary>
     public float Spread { get => _spread; init => _spread = CheckUnit(value, nameof(Spread)); }
 
     /// <summary>Gets the blur size in pixels (0 to 250).</summary>
@@ -273,7 +273,7 @@ public sealed class InnerShadowEffect : LayerEffect
     /// <summary>Gets how far the shadow is moved, in pixels (0 to 30000).</summary>
     public float Distance { get => _distance; init => _distance = CheckRange(value, MaxDistance, nameof(Distance)); }
 
-    /// <summary>Gets how much the shadow edge is pushed inward before it is blurred, from 0 to 1 (a fraction of <see cref="Size"/>).</summary>
+    /// <summary>Gets how much the shadow edge is pushed inward, from 0 to 1 (a fraction of <see cref="Size"/>). The blur then uses only the rest of the size, as in Photoshop.</summary>
     public float Choke { get => _choke; init => _choke = CheckUnit(value, nameof(Choke)); }
 
     /// <summary>Gets the blur size in pixels (0 to 250).</summary>
@@ -322,7 +322,7 @@ public sealed class OuterGlowEffect : LayerEffect
     /// <inheritdoc/>
     public override string Name => "outer-glow";
 
-    /// <summary>Gets how much the shape grows before it is blurred, from 0 to 1 (a fraction of <see cref="Size"/>).</summary>
+    /// <summary>Gets how much the shape grows, from 0 to 1 (a fraction of <see cref="Size"/>). The blur then uses only the rest of the size, as in Photoshop, so the edge sharpens as spread rises and at 1 it is hard.</summary>
     public float Spread { get => _spread; init => _spread = CheckUnit(value, nameof(Spread)); }
 
     /// <summary>Gets the blur size in pixels (0 to 250).</summary>
@@ -390,7 +390,7 @@ public sealed class InnerGlowEffect : LayerEffect
     /// <summary>Gets where the glow starts.</summary>
     public GlowSource Source { get; init; }
 
-    /// <summary>Gets how much the glow edge is pushed inward before it is blurred, from 0 to 1 (a fraction of <see cref="Size"/>).</summary>
+    /// <summary>Gets how much the glow edge is pushed inward, from 0 to 1 (a fraction of <see cref="Size"/>). The blur then uses only the rest of the size, as in Photoshop.</summary>
     public float Choke { get => _choke; init => _choke = CheckUnit(value, nameof(Choke)); }
 
     /// <summary>Gets the blur size in pixels (0 to 250).</summary>

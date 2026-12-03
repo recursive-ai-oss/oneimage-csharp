@@ -175,13 +175,11 @@ internal sealed class IcoDecoder : IImageDecoder
             ReadOnlySpan<byte> e = dir.AsSpan(i * 16, 16);
             long size = BinaryPrimitives.ReadUInt32LittleEndian(e[8..]);
             long offset = BinaryPrimitives.ReadUInt32LittleEndian(e[12..]);
-            if (offset >= length || size < 8)
+            if (offset >= length || size < 8 || size > length - offset)
             {
-                throw new ImageFormatException("An icon entry points outside the file.");
+                throw new ImageFormatException("An icon entry points or runs outside the file.");
             }
 
-            // Some writers store a size that runs past the end; use what is there.
-            size = Math.Min(size, length - offset);
             var entry = new Entry { Offset = offset, Length = size };
             var window = new WindowStream(source, offset, size);
             ContainerIo.ReadFully(window, sig);

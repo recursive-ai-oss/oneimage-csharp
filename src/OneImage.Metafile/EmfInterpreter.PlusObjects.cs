@@ -107,6 +107,12 @@ internal sealed partial class EmfInterpreter
         _pending = null;
         if (!cont)
         {
+            if (data.Length > _lim.MaxPlusObjectBytes)
+            {
+                Diag(DiagnosticSeverity.Warning, $"EMF+ object {id} holds {data.Length} bytes, more than the limit of {_lim.MaxPlusObjectBytes}; it is skipped.");
+                return;
+            }
+
             DefineObject(id, type, data);
             return;
         }

@@ -67,12 +67,13 @@ internal sealed partial class SceneBuilder
     private static Path GlyphGeometry(Placed p) => p.Outline;
 
     // The bounds of everything the text draws, in the text element's user space; null when nothing has ink.
-    private static Box? InkBox(List<Placed> placed)
+    // With includeHidden, characters that are not visible count too (the box of geometry does not depend on visibility).
+    private static Box? InkBox(List<Placed> placed, bool includeHidden = false)
     {
         double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
         foreach (Placed p in placed)
         {
-            if (p.Skip || !p.Span.St.Visible)
+            if (p.Skip || (!includeHidden && !p.Span.St.Visible))
             {
                 continue;
             }
@@ -96,12 +97,12 @@ internal sealed partial class SceneBuilder
 
     // The box paint servers measure text against: each glyph's advance wide and the font's ascent plus descent tall, not the ink, so a gradient
     // spans the line rather than the letters.
-    private static Box? LineBox(List<Placed> placed)
+    private static Box? LineBox(List<Placed> placed, bool includeHidden = false)
     {
         double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
         foreach (Placed p in placed)
         {
-            if (p.Skip || !p.Span.St.Visible)
+            if (p.Skip || (!includeHidden && !p.Span.St.Visible))
             {
                 continue;
             }
@@ -152,6 +153,11 @@ internal sealed partial class SceneBuilder
         BuildTextNodes(f, ctm, m, placed, clip, ref bbox, nodes);
         if (nodes.Count == 0)
         {
+            if (LineBox(placed, includeHidden: true) is { } hiddenInk)
+            {
+                EmitBoxOnly(f, ctm, Path.Rectangle(Coord.F(hiddenInk.X), Coord.F(hiddenInk.Y), Coord.F(hiddenInk.W), Coord.F(hiddenInk.H)));
+            }
+
             return;
         }
 

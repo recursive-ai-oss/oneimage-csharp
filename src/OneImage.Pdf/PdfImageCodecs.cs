@@ -57,7 +57,11 @@ public static class PdfImageCodecs
         }
     }
 
-    /// <summary>Fills the shared registry with what is missing, never replacing a decoder the application registered itself.</summary>
+    /// <summary>
+    /// Fills the shared registry with the JPEG decoder if none is there, never replacing a decoder the application registered itself.
+    /// JPX and JBIG2 are not put there: a format reads <see cref="Jpx"/> and <see cref="Jbig2"/> into its own registry (see
+    /// <see cref="CreateRegistry"/>), so setting one to null affects the formats created afterwards and no state leaks between formats.
+    /// </summary>
     internal static void RegisterDefaults()
     {
         PdfImageDecoderRegistry shared = PdfImageDecoderRegistry.Default;
@@ -65,16 +69,47 @@ public static class PdfImageCodecs
         {
             shared.Register("DCTDecode", DctImageDecoder.Instance);
         }
+    }
 
-        if (Jpx is { } jpx && !shared.TryGet("JPXDecode", out _))
+    /// <summary>
+    /// The registry one format draws with: a copy of the shared one (so the application's own registrations count), with this package's
+    /// DCT decoder if none is registered, and the JPX and JBIG2 decoders as <see cref="Jpx"/> and <see cref="Jbig2"/> are now.
+    /// A decoder set to null is removed from the copy, even when an earlier format or the application registered one.
+    /// </summary>
+    internal static PdfImageDecoderRegistry CreateRegistry()
+    {
+        PdfImageDecoderRegistry registry = PdfImageDecoderRegistry.Default.Clone();
+        if (!registry.TryGet("DCTDecode", out _))
         {
-            shared.Register("JPXDecode", jpx);
+            registry.Register("DCTDecode", DctImageDecoder.Instance);
         }
 
-        if (Jbig2 is { } jbig2 && !shared.TryGet("JBIG2Decode", out _))
+        // The built-in decoders yield to one the application registered itself; a decoder set through the properties wins.
+        if (Jpx is { } jpx)
         {
-            shared.Register("JBIG2Decode", jbig2);
+            if (!ReferenceEquals(jpx, JpxImageDecoder.Instance) || !registry.TryGet("JPXDecode", out _))
+            {
+                registry.Register("JPXDecode", jpx);
+            }
         }
+        else
+        {
+            registry.Unregister("JPXDecode");
+        }
+
+        if (Jbig2 is { } jbig2)
+        {
+            if (!ReferenceEquals(jbig2, Jbig2ImageDecoder.Instance) || !registry.TryGet("JBIG2Decode", out _))
+            {
+                registry.Register("JBIG2Decode", jbig2);
+            }
+        }
+        else
+        {
+            registry.Unregister("JBIG2Decode");
+        }
+
+        return registry;
     }
 }
 

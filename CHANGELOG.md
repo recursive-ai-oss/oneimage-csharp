@@ -17,6 +17,36 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - The `transform-origin` of a shape that a `textPath` refers to is applied with its `transform`.
 - SVG patterns: a tile of a non-whole pixel size is made rounded up to whole pixels and repeats at that size, as other renderers draw it (a 25-unit tile at a scale of 1.5 repeats every 38 pixels instead of every 37.5), and its size follows the rows of the pattern matrix, so a skewed pattern is sized as the reference sizes it. Patterns whose tile size is a whole number of pixels draw as before.
 - SVG filters: a filter region starts at the pixel its corner falls in and is as large as its rectangle rounded up, instead of reaching the pixel its far corner falls in; regions at fractional offsets are a pixel smaller than before.
+- `PdfRenderLimits.MaxFilterChain` (default 16): the longest `/Filter` chain a stream may name.
+- `PixelFormat.GrayAlpha16` and the `GrayAlpha16` pixel struct: 16-bit gray with straight alpha. PNG colour type 4 at 16 bits now decodes to it (it was widened to `Rgba16`; reading as `Rgba64` gives the same values) and encodes from it, and TIFF reads and writes it.
+
+### Fixed
+
+- PNG: the orientation in an `eXIf` chunk is now reported in `ImageMetadata.Orientation`, as for JPEG, TIFF and WebP. With auto-orientation off, saving to PNG, JPEG, WebP or TIFF keeps that orientation in the saved EXIF, so a viewer still turns the unrotated pixels upright (it was reset to 1).
+- `ExifData`: Orientation, the image dimensions and the IFD and GPS altitude-reference tags are read only with the types EXIF 2.32 gives them; an Orientation stored as LONG now reads as `null`.
+- TIFF: 16-bit gray with an alpha extra sample (associated or unassociated) is decoded and identified instead of refused.
+- APNG: `fcTL` and `fdAT` chunks whose sequence numbers are not 0, 1, 2, ... in file order are refused (`ImageFormatException`), as the PNG specification asks.
+- WebP: a VP8X file whose animation flag is set but that has no `ANIM` chunk is refused (RFC 9649, section 2.7.1.1).
+- BMP: a 56-byte `BITMAPV3INFOHEADER` with `BI_BITFIELDS` applies its alpha mask (the pixels were opaque).
+- ICO: a directory entry whose size runs past the end of the file is refused; before, the data that was there was decoded.
+- `RecursiveAI.OneImage.Pdf`: setting `PdfImageCodecs.Jbig2` or `PdfImageCodecs.Jpx` to `null` now takes effect for every `PdfFormat` created afterwards, even in a process where another format had already registered the decoder in OnePDF's shared registry. Each format draws with its own copy of the registry.
+- `RecursiveAI.OneImage.Pdf`: an ICCBased RGB space whose profile merely has "sRGB" in its name (a linear-light sRGB profile, or a matrix profile with a sampled transfer curve) is converted through the profile instead of being drawn as DeviceRGB.
+- `RecursiveAI.OneImage.Pdf`: `PdfRenderOptions.Dpi` above 100,000 no longer throws `ArgumentOutOfRangeException` from the `PdfFormat` constructor; a resolution that makes the page too large fails with `ImageLimitException` when the image is loaded, as documented.
+- `RecursiveAI.OneImage.Pdf`: a shading whose type 4 function is longer than `PdfLimits.MaxType4Operations` is left out of the page instead of being drawn with the colours of a half-run program.
+- `RecursiveAI.OneImage.Pdf`: nested non-isolated transparency groups with a constant alpha showed their backdrop through twice and came out too faint (0.5^3 instead of 0.5^2 for two nested groups at 0.5); the backdrop is now taken out of a group's colour before it is composited (ISO 32000-2 11.4.8).
+- `RecursiveAI.OneImage.Pdf`: a soft mask's transfer function (`/TR`) is applied (before it was treated as the identity), and a shading pattern's `/ExtGState` alpha (`ca`, `CA`) and blend mode are applied while the pattern paints.
+- `RecursiveAI.OneImage.Pdf`: a page whose content stream (or a form or image XObject reachable from its resources) named a filter 100,000 times kept the reader busy for minutes, because decoding a chain costs more than linear time and memory in its length. Such a page now fails at once with `ImageLimitException`; real files use one to four filters.
+- APNG: an animation whose frame count times its canvas size exceeds `ImageLimits.MaxTotalPixels` is refused when the `acTL` chunk is read, before any later chunk is parsed.
+- Metafile: `EMR_POLYTEXTOUTA`/`W` are read from the offsets of [MS-EMF] (strings after the 32-byte header, so their text and reference points are right); `EMR_SMALLTEXTOUT` with `ETO_OPAQUE` fills its bounds and honors `ETO_CLIPPED`; glyph-index (`ETO_GLYPH_INDEX`) and vertical-advance (`ETO_PDY`) text give the diagnostics the page lists; EMF+ `SetPixelOffsetMode` follows [MS-EMFPLUS] (HighQuality is half-pixel, None is not; they were swapped); `MetafileFontOptions.Substitutions` compares face names ignoring case for EMF, EMF+ and WMF text, as documented; `MaxPlusObjectBytes` also bounds an object held in a single record. A file that ends with `SaveDC` states still open no longer gets balancing `restore` commands appended (a `RestoreDC` beyond the saved states already changed nothing).
+- Graph descriptors (`DescribeGraph`) use lower-case snake_case: `auto_level(sync_channels)`, `adaptive_threshold`, and lower-case enumerated values (`dither=bayer4x4`, `alpha=full`, `quantizer=octree`, `intent=perceptual`, convert and channel values, profile ids such as `srgb#...`). Text that parsed descriptor strings must use the new spelling.
+- `Threshold(level, linear: true)` compares linear-light values with the level as given; before, the level was itself converted to linear light, which matched comparing the sRGB-encoded luminance. Results of `linear: true` thresholds change; the default is unchanged.
+- `RecursiveAI.OneImage.Web`: `rmode=stretch` is now the same command as `fit=stretch` (it no longer enlarges on its own; the `up` flag follows the configured default like any `fit`). Its cache key changes, so cached results of `rmode=stretch` requests are recomputed once; other commands keep their keys. With `UseImageSharpDefaults` (enlarging on) nothing changes.
+- `RecursiveAI.OneImage.Svg`: a shape that is hidden, fully transparent or unpainted, and hidden text, now count in the object bounding box that `clipPathUnits="objectBoundingBox"`, masks and filters are resolved against (SVG 1.1 7.11); `image` honors `clip-path`, `mask` and `filter` (a clip on a sliced image used to be ignored); `feImage` follows `image-rendering`; and a filter primitive subregion that sets a fraction under `primitiveUnits="objectBoundingBox"` is placed as in the reference renderings (see `docs/svg.md`). Documents that used these get different pixels.
+
+### Documentation
+
+- `FontCollection.Add` on a TrueType Collection adds every face and returns the first face's family; the documentation said it added only the first.
+- Drop shadow, inner shadow and glow `Spread`/`Choke` take their share of `Size` for the shape and blur with the rest (Photoshop's behavior, already what the code did); the documentation said the blur stayed at the full size.
 
 ## [1.11.3] - 2026-12-03
 

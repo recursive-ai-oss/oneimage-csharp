@@ -41,7 +41,8 @@ public sealed class PdfRenderOptions
     /// <summary>
     /// Gets the resolution that defines the natural size of a page: <c>width in points x Dpi / 72</c> pixels, rounded to the nearest
     /// pixel (at least 1). A resize that sits directly on the loaded image draws the page at the final size instead, whatever this is.
-    /// Must be finite and positive. Default 150.
+    /// Must be finite and positive. A resolution that makes the page larger than <see cref="ImageLimits"/> allow (for example a million dpi) is
+    /// accepted here and fails with <see cref="ImageLimitException"/> when the image is loaded, before anything is drawn. Default 150.
     /// </summary>
     public double Dpi { get; init; } = 150;
 

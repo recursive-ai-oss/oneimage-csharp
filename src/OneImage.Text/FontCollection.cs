@@ -42,9 +42,9 @@ public sealed class FontCollection : IReadOnlyCollection<FontFamily>
 
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 
-    /// <summary>Adds the first (or only) face of a font file: TrueType, OpenType with TrueType or CFF outlines, or WOFF 1.0.</summary>
+    /// <summary>Adds a font file: TrueType, OpenType with TrueType or CFF outlines, or WOFF 1.0. A TrueType Collection adds every face (as <see cref="AddCollection(string)"/> does); the result is the family of its first face.</summary>
     /// <param name="path">The file to read.</param>
-    /// <returns>The family the face belongs to.</returns>
+    /// <returns>The family of the file's first face.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
     /// <exception cref="FontFormatException">The file is not a usable font, or is larger than <see cref="MaxFileBytes"/>.</exception>
     /// <exception cref="IOException">The file cannot be read.</exception>
@@ -54,9 +54,9 @@ public sealed class FontCollection : IReadOnlyCollection<FontFamily>
         return AddCollection(path)[0];
     }
 
-    /// <summary>Adds the first (or only) face of a font read from a stream, from its current position to its end.</summary>
+    /// <summary>Adds a font read from a stream, from its current position to its end. A TrueType Collection adds every face; the result is the family of its first face.</summary>
     /// <param name="stream">The stream; it is left open.</param>
-    /// <returns>The family the face belongs to.</returns>
+    /// <returns>The family of the file's first face.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
     /// <exception cref="FontFormatException">The data is not a usable font, or is larger than <see cref="MaxFileBytes"/>.</exception>
     public FontFamily Add(Stream stream)
@@ -65,9 +65,9 @@ public sealed class FontCollection : IReadOnlyCollection<FontFamily>
         return AddCollection(stream)[0];
     }
 
-    /// <summary>Adds the first (or only) face of a font held in memory. The bytes are copied.</summary>
+    /// <summary>Adds a font held in memory. The bytes are copied. A TrueType Collection adds every face; the result is the family of its first face.</summary>
     /// <param name="data">The font file.</param>
-    /// <returns>The family the face belongs to.</returns>
+    /// <returns>The family of the file's first face.</returns>
     /// <exception cref="FontFormatException">The data is not a usable font, or is larger than <see cref="MaxFileBytes"/>.</exception>
     public FontFamily Add(ReadOnlyMemory<byte> data) => AddCollection(data)[0];
 

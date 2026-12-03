@@ -123,6 +123,11 @@ internal sealed partial class CanvasDevice
             return;
         }
 
+        if (!_page.ShadingWithinLimits(shading))
+        {
+            return;
+        }
+
         var brush = new ShadingBrush(shading, m, shading.ShadingType is 2 or 3 ? _page.GetLut(shading) : null, null, _w, _h);
         PaintBrush(brush, DrawingPath.Rectangle(0, 0, _w, _h), IntersectionRule.NonZero, state.FillAlpha, state);
     }

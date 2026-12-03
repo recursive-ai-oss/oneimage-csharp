@@ -65,4 +65,12 @@ public sealed class PdfRenderLimits
     /// <see cref="MaxImagePixels"/>. Default 2^29 (about 537 million pixels, for example 44 photographs of 12 megapixels on one page).
     /// </summary>
     public long MaxDecodedImagePixels { get; init; } = 1L << 29;
+
+    /// <summary>
+    /// Gets the longest <c>/Filter</c> chain a stream may name. The page's content streams and the form and image XObjects reachable
+    /// from its resources are checked before the page is interpreted; a page with a longer chain fails with
+    /// <see cref="ImageLimitException"/>. Real files use one to four filters. Decoding a chain costs time and allocation that grow faster
+    /// than its length, so a short file naming a filter 100,000 times would otherwise keep the reader busy for minutes. Default 16.
+    /// </summary>
+    public int MaxFilterChain { get; init; } = 16;
 }
