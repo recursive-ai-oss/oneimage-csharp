@@ -228,16 +228,19 @@ internal static class PdfColors
                 return new IccEntry(null, true, n);
             }
 
-            // An sRGB profile (there are many byte-different ones) changes nothing: skipping the transform keeps the common case fast and exact.
-            if (n == 3 && profile.Description.Contains("sRGB", StringComparison.OrdinalIgnoreCase))
-            {
-                return new IccEntry(null, true, n);
-            }
-
             try
             {
                 ColorProfile dest = ColorProfile.Srgb;
-                return new IccEntry(ColorTransform.Get(profile, dest, RenderingIntent.RelativeColorimetric, true), false, n);
+                ColorTransform transform = ColorTransform.Get(profile, dest, RenderingIntent.RelativeColorimetric, true);
+                // An sRGB profile (there are many byte-different ones) changes nothing: skipping the transform keeps the common case fast and
+                // exact. A name is not proof ("linear sRGB" has sRGB's colorants and another curve), so the profile must also leave a grid of
+                // colours alone.
+                if (n == 3 && profile.Description.Contains("sRGB", StringComparison.OrdinalIgnoreCase) && LeavesColorsAlone(transform))
+                {
+                    return new IccEntry(null, true, n);
+                }
+
+                return new IccEntry(transform, false, n);
             }
             catch (ImageException)
             {
@@ -245,6 +248,35 @@ internal static class PdfColors
                 return new IccEntry(null, true, n);
             }
         });
+
+    /// <summary>True when an RGB transform maps a 5 x 5 x 5 grid of colours to themselves within about a percent.</summary>
+    private static bool LeavesColorsAlone(ColorTransform t)
+    {
+        Span<float> src = stackalloc float[3];
+        Span<float> dst = stackalloc float[3];
+        for (int r = 0; r < 5; r++)
+        {
+            for (int g = 0; g < 5; g++)
+            {
+                for (int b = 0; b < 5; b++)
+                {
+                    src[0] = r / 4f;
+                    src[1] = g / 4f;
+                    src[2] = b / 4f;
+                    t.ConvertExact(src, dst, 1);
+                    for (int i = 0; i < 3; i++)
+                    {
+                        if (Math.Abs(dst[i] - src[i]) > 0.012f)
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
 
     private static Rgba32 CalRgb(PdfColorSpace space, double a, double b, double c)
     {

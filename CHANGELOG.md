@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `RecursiveAI.OneImage.Pdf`: setting `PdfImageCodecs.Jbig2` or `PdfImageCodecs.Jpx` to `null` now takes effect for every `PdfFormat` created afterwards, even in a process where another format had already registered the decoder in OnePDF's shared registry. Each format draws with its own copy of the registry.
+- `RecursiveAI.OneImage.Pdf`: an ICCBased RGB space whose profile merely has "sRGB" in its name (a linear-light sRGB profile, or a matrix profile with a sampled transfer curve) is converted through the profile instead of being drawn as DeviceRGB.
+- `RecursiveAI.OneImage.Pdf`: `PdfRenderOptions.Dpi` above 100,000 no longer throws `ArgumentOutOfRangeException` from the `PdfFormat` constructor; a resolution that makes the page too large fails with `ImageLimitException` when the image is loaded, as documented.
+- `RecursiveAI.OneImage.Pdf`: a shading whose type 4 function is longer than `PdfLimits.MaxType4Operations` is left out of the page instead of being drawn with the colours of a half-run program.
+- `RecursiveAI.OneImage.Pdf`: nested non-isolated transparency groups with a constant alpha showed their backdrop through twice and came out too faint (0.5^3 instead of 0.5^2 for two nested groups at 0.5); the backdrop is now taken out of a group's colour before it is composited (ISO 32000-2 11.4.8).
+- `RecursiveAI.OneImage.Pdf`: a soft mask's transfer function (`/TR`) is applied (before it was treated as the identity), and a shading pattern's `/ExtGState` alpha (`ca`, `CA`) and blend mode are applied while the pattern paints.
+
 ## [1.11.3] - 2026-12-03
 
 ### Fixed
