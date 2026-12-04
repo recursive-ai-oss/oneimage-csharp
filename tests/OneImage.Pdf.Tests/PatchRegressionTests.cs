@@ -144,3 +144,7 @@ public class PatchRegressionTests
         Near(new Rgba32(179, 115, 179, 255), px[(100 * 240) + 120], 3);
     }
 }
+
+/// <summary>Tests that change the process-wide codec settings run alone, so no other test renders while a decoder is switched off.</summary>
+[CollectionDefinition(PatchRegressionTests.CollectionName, DisableParallelization = true)]
+public sealed class ProcessWideCodecGroup;
