@@ -74,7 +74,7 @@ A correctness release: more than a hundred behaviors that differed from the spec
 
 - **New package: `RecursiveAI.OneImage.Metafile`.** Reads Windows metafiles (EMF, EMF+ including dual files, and WMF) as images drawn at the requested size, and exposes each picture as a documented, device-independent stream of drawing commands for vector output. Checked against renders from Windows GDI and GDI+.
 - **Browser (WebAssembly):** work always runs on the calling thread there, so raising the degree of parallelism no longer fails, and the default pixel limits are lower in the browser. See the browser page in the docs.
-- The PDF package requires OnePDF 1.18.0 or later, and the text package OneFont 1.4.0 or later.
+- The PDF package required OnePDF 1.18.0 or later, and the text package OneFont 1.4.0 or later (from 1.11.4 the text package requires OneFont 1.6.0 or later).
 
 ## What was new in 1.10.5
 
