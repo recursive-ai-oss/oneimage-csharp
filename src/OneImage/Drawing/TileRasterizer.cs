@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 
 namespace OneImage.Drawing;
 
@@ -216,20 +217,44 @@ internal static partial class TileRasterizer
             Span<float> cov = s.Coverage.AsSpan(r * Tile.Size, tw);
             long sum = 0;
             int first = -1, last = -1;
-            for (int x = from; x < to; x++)
+            // Cells nobody added to keep the running sum, so a run of them has one coverage: it is computed where the sum changes
+            // and written across the run (the interior of a shape is mostly such runs).
+            float cur = 0f;
+            for (int x = from; x < to;)
             {
-                sum += accRow[x];
-                float c = CoverageOf(sum, rule);
-                cov[x] = c;
-                if (c > 0f)
+                long a = accRow[x];
+                if (a != 0)
+                {
+                    sum += a;
+                    cur = CoverageOf(sum, rule);
+                }
+
+                int end = x + 1;
+                while (end < to && accRow[end] == 0)
+                {
+                    end++;
+                }
+
+                if (end == x + 1)
+                {
+                    cov[x] = cur;
+                }
+                else
+                {
+                    cov[x..end].Fill(cur);
+                }
+
+                if (cur > 0f)
                 {
                     if (first < 0)
                     {
                         first = x;
                     }
 
-                    last = x;
+                    last = end - 1;
                 }
+
+                x = end;
             }
 
             if (to < tw)
@@ -261,6 +286,7 @@ internal static partial class TileRasterizer
         return any;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float CoverageOf(long sum, IntersectionRule rule)
     {
         long a = sum < 0 ? -sum : sum;
@@ -282,6 +308,10 @@ internal static partial class TileRasterizer
 
         return c > One - SnapFixed ? 1f : (float)c * (1f / One);
     }
+
+    // Math.Clamp without its argument check; lo <= hi always holds here.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double Clamp(double v, double lo, double hi) => v < lo ? lo : v > hi ? hi : v;
 
     // Adds one edge to the accumulator. The edge is in the path's relative coordinates; (kx, ky) is the relative column and row of
     // the tile's first pixel, negated: relative cell c is tile column c + kx, relative row j is tile row j + ky.
@@ -307,26 +337,35 @@ internal static partial class TileRasterizer
             return;
         }
 
-        double slope = (x1 - x0) / (y1 - y0);
         double xmin = Math.Min(x0, x1), xmax = Math.Max(x0, x1);
         const int stride = Tile.Size + 2;
         double cTile0 = -kx;
         double cTileEnd = cTile0 + tw - 1;
+        // An edge whose cells all lie left of the tile only adds its winding to the start of each row it spans, so the slope and
+        // the crossing positions are never needed. (Every crossing is within [xmin, xmax], so no cell reaches past floor(xmax) + 1.)
+        bool leftOfTile = Math.Floor(xmax) + 1 < cTile0;
+        double slope = leftOfTile ? 0.0 : (x1 - x0) / (y1 - y0);
         long[] acc = s.Accum;
         int rEnd = (int)rowHi;
+        // Where the edge leaves a row is where it enters the next one, from the same expression, so it is computed once.
+        double carry = 0;
+        bool haveCarry = false;
         for (int r = (int)rowLo; r <= rEnd; r++)
         {
             // The piece of the edge inside relative row j, with x taken from the edge's own line at the row borders.
             double j = r - ky;
             double top = j > y0 ? j : y0, bot = j + 1 < y1 ? j + 1 : y1;
             double dy = bot - top;
+            bool exact = true;
             if (!(dy > 0))
             {
+                haveCarry = false;
                 // Rows this far from the origin (beyond 2^53) cannot be told apart: an edge that spans the row covers all of it.
                 if (j + 1 == j && y0 <= j && y1 >= j)
                 {
                     dy = 1;
                     bot = top;
+                    exact = false;
                 }
                 else
                 {
@@ -334,8 +373,44 @@ internal static partial class TileRasterizer
                 }
             }
 
-            double xa = top == y0 ? x0 : Math.Clamp(x0 + ((top - y0) * slope), xmin, xmax);
-            double xb = bot == y1 ? x1 : Math.Clamp(x0 + ((bot - y0) * slope), xmin, xmax);
+            if (leftOfTile)
+            {
+                acc[r * stride] += dir * (long)Math.Floor((dy * One) + 0.5);
+                if (s.Dirty[r])
+                {
+                    s.RowMin[r] = 0;
+                }
+                else
+                {
+                    s.Dirty[r] = true;
+                    s.RowMin[r] = 0;
+                    s.RowMax[r] = 0;
+                }
+
+                continue;
+            }
+
+            double xa, xb;
+            if (haveCarry)
+            {
+                xa = carry;
+            }
+            else
+            {
+                xa = top == y0 ? x0 : Clamp(x0 + ((top - y0) * slope), xmin, xmax);
+            }
+
+            if (bot == y1)
+            {
+                xb = x1;
+            }
+            else
+            {
+                xb = Clamp(x0 + ((bot - y0) * slope), xmin, xmax);
+            }
+
+            carry = xb;
+            haveCarry = exact;
             double xl = xa < xb ? xa : xb, xr = xa < xb ? xb : xa;
             double cl = Math.Floor(xl), cr = Math.Floor(xr);
             if (cl > cTileEnd)
@@ -373,7 +448,17 @@ internal static partial class TileRasterizer
                     else
                     {
                         double area;
-                        if (inv == 0.0)
+                        if (c > cl && c < cr)
+                        {
+                            // A column the piece crosses completely: the part left of it counts fully and the part inside it is
+                            // the integral of 1 - (x - c) over a whole cell, 1/2 exactly (the general formula below, simplified).
+                            area = ((c - xl) + 0.5) * inv;
+                            if (area > 1.0)
+                            {
+                                area = 1.0;
+                            }
+                        }
+                        else if (inv == 0.0)
                         {
                             area = (cl + 1) - xl; // vertical piece: only its own cell has partial cover
                         }
