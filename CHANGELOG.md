@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.11.5-preview.1] - 2026-12-05
+
+### Fixed
+
+- Filling the same path a whole number of pixels away now gives the same pixels, bit for bit, shifted by that distance. Before, antialiased edges could differ by one level depending on where the shape sat, because edge positions and coverage were computed in single precision at absolute canvas coordinates and edges were cut at the image and tile borders. Coverage is now computed relative to an integer origin taken from the path, edges are no longer cut, and cell areas are summed in fixed point; linear gradients are evaluated relative to their start point. This holds for fills, strokes and clips moved through the transform, and for paths built at the new place with exactly representable coordinates (see "Position independence" in docs/drawing.md). Antialiased edges of fills and text change by at most one level on most pixels (two levels on a few single pixels).
+
 ## [1.11.4] - 2026-12-04
 
 ### Added
@@ -338,7 +344,8 @@ First release, published on NuGet as `RecursiveAI.OneImage` (namespace `OneImage
 - Depends only on the .NET base class library; NativeAOT- and trim-compatible.
 - Documentation: a guide, a migration guide from ImageSharp and System.Drawing, a comparison with other libraries, and a [performance page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.0.0/docs/performance.md) with the benchmark method and every loss.
 
-[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.4...HEAD
+[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.5-preview.1...HEAD
+[1.11.5-preview.1]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.4...v1.11.5-preview.1
 [1.11.4]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.3...v1.11.4
 [1.11.3]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.2...v1.11.3
 [1.11.2]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.1...v1.11.2
