@@ -17,7 +17,13 @@ internal sealed class FlatPath
         PointCount = 0;
         OriginX = 0;
         OriginY = 0;
+        SnapToGrid = false;
     }
+
+    /// <summary>
+    /// Points are rounded to a fixed grid of device positions as they are added (see <see cref="Flattener.FlattenRelative"/>).
+    /// </summary>
+    public bool SnapToGrid { get; set; }
 
     /// <summary>
     /// Integer device position of the coordinate origin of <see cref="Xy"/>. Zero for paths flattened in device space; after
@@ -42,6 +48,12 @@ internal sealed class FlatPath
 
     public void AddPoint(double x, double y)
     {
+        if (SnapToGrid)
+        {
+            x = Math.Floor((x * Flattener.GridSteps) + 0.5) / Flattener.GridSteps;
+            y = Math.Floor((y * Flattener.GridSteps) + 0.5) / Flattener.GridSteps;
+        }
+
         int n = PointCount;
         if (n > CurrentFigureStart && Xy[(2 * n) - 2] == (float)x && Xy[(2 * n) - 1] == (float)y)
         {
@@ -91,6 +103,9 @@ internal sealed class FlatPath
 internal static class Flattener
 {
     private const int MaxStepsPerCurve = 4096;
+
+    /// <summary>Grid of the points <see cref="FlattenRelative"/> stores, in steps per pixel (a power of two, so the rounding is exact).</summary>
+    internal const double GridSteps = 4096;
 
     /// <summary>
     /// Flattens <paramref name="path"/> after applying <paramref name="matrix"/>. When <paramref name="clip"/> is given (device
@@ -145,6 +160,14 @@ internal static class Flattener
         double ox = minX == double.MaxValue || huge ? 0 : Math.Floor(minX), oy = minY == double.MaxValue || huge ? 0 : Math.Floor(minY);
         flat.OriginX = ipx + ox;
         flat.OriginY = ipy + oy;
+
+        // Stored points are floats relative to the path's own corner, so their rounding would depend on how far each lies from
+        // that corner, and the corner depends on the other contours of the path (a glyph came out a level different inside a
+        // whole line than on its own). Rounding the points to a fixed grid of device positions first makes each stored value a
+        // function of its own position alone: the grid step is a power of two, so a snapped value is exact in a float as long as
+        // it is within 4096 px of the corner, and the origin is a whole number, so subtracting it is exact too. The step is
+        // 1/4096 px, about 0.03 of a level of coverage.
+        flat.SnapToGrid = true;
         (double, double, double, double)? local = clip is { } k ? (k.X0 - flat.OriginX, k.Y0 - flat.OriginY, k.X1 - flat.OriginX, k.Y1 - flat.OriginY) : null;
         return Run(path, new Xf(m11, m12, m21, m22, fx - ox, fy - oy, identity && ox == 0 && oy == 0 && fx == 0 && fy == 0), tolerance, local, flat);
     }
