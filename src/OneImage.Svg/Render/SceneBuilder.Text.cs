@@ -445,6 +445,19 @@ internal sealed partial class SceneBuilder
             }
 
             TextStyle cts = TextStyle.Compute(child, f.Span.Ts, cst, _rootVp.Width);
+            if (cst.Contents)
+            {
+                // display: contents: the element's characters flow on as if it were not there. It keeps only what its children inherit
+                // (fonts, paint), and loses its opacity, positions, path and text length.
+                cst.Opacity = 1;
+                cst.Blend = BlendMode.Normal;
+                cst.Plus = false;
+                cst.Isolate = false;
+                TSpan plain = NewSpan(m, child, cst, cts, f.Span, isPath: false);
+                stack.Push(new CollectFrame { El = child, Span = plain });
+                continue;
+            }
+
             bool isPath = child.Name == "textPath";
             TSpan span = NewSpan(m, child, cst, cts, f.Span, isPath);
             if (isPath)

@@ -95,6 +95,9 @@ internal struct SvgStyle
     public double Opacity;
     public bool Displayed;
 
+    /// <summary><c>display: contents</c> on an element that can be unboxed: its own box is dropped and its children draw in its place, without its opacity, filter, mask, clip, transform or position.</summary>
+    public bool Contents;
+
     /// <summary><c>mix-blend-mode</c>: how the element's group blends with what is behind it.</summary>
     public BlendMode Blend;
 
@@ -132,6 +135,13 @@ internal struct SvgStyle
         Displayed = true,
     };
 
+    private static bool CanUnbox(SvgElement e) => e.Name switch
+    {
+        "g" or "a" or "switch" or "use" or "tspan" or "textPath" => true,
+        "svg" => e.Parent is not null,
+        _ => false,
+    };
+
     /// <summary>
     /// Computes an element's style from its declared properties and its parent's computed style.
     /// An invalid declaration is ignored, as if it had not been written.
@@ -144,6 +154,7 @@ internal struct SvgStyle
         SvgStyle s = parent;
         s.Opacity = 1;
         s.Displayed = true;
+        s.Contents = false;
         s.Blend = BlendMode.Normal;
         s.Plus = false;
         s.Isolate = false;
@@ -309,7 +320,10 @@ internal struct SvgStyle
 
                     break;
                 case "display":
-                    s.Displayed = value != "none";
+                    // CSS Display 3, appendix B: contents unboxes containers that render, text content children and use;
+                    // on any other element (and on the outermost svg) it computes to none.
+                    s.Contents = value == "contents" && CanUnbox(e);
+                    s.Displayed = value != "none" && (value != "contents" || s.Contents);
                     break;
                 case "mix-blend-mode":
                     if (value == "plus-lighter")
@@ -400,7 +414,7 @@ internal struct SvgStyle
             case "visibility": s.Visible = p.Visible; break;
             case "shape-rendering": s.Antialias = p.Antialias; break;
             case "image-rendering": s.Pixelated = p.Pixelated; break;
-            case "display": s.Displayed = true; break;
+            case "display": s.Displayed = true; s.Contents = false; break;
             case "marker-start": s.Markers = (s.Markers ?? MarkerRefs.None) with { Start = p.Markers?.Start }; break;
             case "marker-mid": s.Markers = (s.Markers ?? MarkerRefs.None) with { Mid = p.Markers?.Mid }; break;
             case "marker-end": s.Markers = (s.Markers ?? MarkerRefs.None) with { End = p.Markers?.End }; break;
@@ -489,7 +503,7 @@ internal struct SvgStyle
             case "marker": s.Markers = null; break;
             case "mix-blend-mode": s.Blend = BlendMode.Normal; s.Plus = false; break;
             case "isolation": s.Isolate = false; break;
-            case "display": s.Displayed = true; break;
+            case "display": s.Displayed = true; s.Contents = false; break;
             case "font-size": s.FontSize = i.FontSize; break;
             case "color": s.Color = i.Color; break;
         }

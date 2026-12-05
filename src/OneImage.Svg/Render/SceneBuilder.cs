@@ -397,6 +397,17 @@ internal sealed partial class SceneBuilder
             return false;
         }
 
+        if (st.Contents)
+        {
+            // Unboxed (CSS Display 3, appendix B): the element's own effects and layout attributes, its transform included, are ignored;
+            // only inherited properties pass on to the children.
+            st.Opacity = 1;
+            st.Blend = BlendMode.Normal;
+            st.Plus = false;
+            st.Isolate = false;
+            return true;
+        }
+
         // The transform property (a style declaration) wins over the attribute; CSS spells lengths and angles with units.
         string? ts = ignoreTransform ? null : e.Prop("transform")?.Replace("px", string.Empty, StringComparison.Ordinal).Replace("deg", string.Empty, StringComparison.Ordinal) ?? e.Attr("transform");
         if (ts is not null && SvgValues.TryTransform(ts, out Affine t))
@@ -468,7 +479,8 @@ internal sealed partial class SceneBuilder
         }
 
         Path? clip = f.Clip;
-        if (!Decorate(e, ctm, f.Vp, f.UseDepth, ref clip, out Deco? deco))
+        Deco? deco = null;
+        if (!st.Contents && !Decorate(e, ctm, f.Vp, f.UseDepth, ref clip, out deco))
         {
             return;
         }
@@ -501,20 +513,22 @@ internal sealed partial class SceneBuilder
         }
 
         Path? useClip = f.Clip;
-        if (!Decorate(e, ctm, f.Vp, f.UseDepth + 1, ref useClip, out Deco? useDeco))
+        Deco? useDeco = null;
+        if (!st.Contents && !Decorate(e, ctm, f.Vp, f.UseDepth + 1, ref useClip, out useDeco))
         {
             return;
         }
 
-        double x = Resolve(ParseLength(e.Attr("x")), Axis.X, st, f.Vp);
-        double y = Resolve(ParseLength(e.Attr("y")), Axis.Y, st, f.Vp);
+        // An unboxed use keeps the referenced content but drops its own offset and size.
+        double x = st.Contents ? 0 : Resolve(ParseLength(e.Attr("x")), Axis.X, st, f.Vp);
+        double y = st.Contents ? 0 : Resolve(ParseLength(e.Attr("y")), Axis.Y, st, f.Vp);
         if (x != 0 || y != 0)
         {
             ctm = ctm.Multiply(Affine.Translate(x, y));
         }
 
-        Length? uw = Length.TryParse(e.Attr("width") ?? string.Empty, out Length lw) ? lw : null;
-        Length? uh = Length.TryParse(e.Attr("height") ?? string.Empty, out Length lh) ? lh : null;
+        Length? uw = !st.Contents && Length.TryParse(e.Attr("width") ?? string.Empty, out Length lw) ? lw : null;
+        Length? uh = !st.Contents && Length.TryParse(e.Attr("height") ?? string.Empty, out Length lh) ? lh : null;
         _active.Add(target);
         SetUseOf(target, e);
         (ResolvedPaint ctxFill, ResolvedPaint ctxStroke, BBoxHolder useBox) = ContextPaints(f, st, ctm);
@@ -551,6 +565,13 @@ internal sealed partial class SceneBuilder
 
         if (!Begin(f, e, out SvgStyle st, out Affine ctm) || st.Opacity <= 0)
         {
+            return;
+        }
+
+        if (st.Contents)
+        {
+            // No viewport, viewBox or overflow clip: the children draw in the parent's coordinate system.
+            Open(stack, f, e.Children, st, ctm, f.Vp, f.Clip, false);
             return;
         }
 
