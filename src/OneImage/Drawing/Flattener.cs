@@ -15,7 +15,18 @@ internal sealed class FlatPath
     {
         _figureCount = 0;
         PointCount = 0;
+        OriginX = 0;
+        OriginY = 0;
     }
+
+    /// <summary>
+    /// Integer device position of the coordinate origin of <see cref="Xy"/>. Zero for paths flattened in device space; after
+    /// <see cref="Flattener.FlattenRelative"/> a point's device position is its stored value plus this.
+    /// </summary>
+    public double OriginX { get; set; }
+
+    /// <summary>See <see cref="OriginX"/>.</summary>
+    public double OriginY { get; set; }
 
     public float[] Xy { get; private set; } = new float[64];
 
@@ -90,11 +101,61 @@ internal static class Flattener
         Flatten(path, matrix, tolerance, clip, new FlatPath(Path.MaxFlattenedPoints));
 
     /// <summary>Like the overload without a target, appending into an empty <paramref name="flat"/> (see <see cref="FlatPath.Reset"/>).</summary>
-    public static FlatPath Flatten(Path path, Matrix3x2 matrix, double tolerance, (double X0, double Y0, double X1, double Y1)? clip, FlatPath flat)
+    public static FlatPath Flatten(Path path, Matrix3x2 matrix, double tolerance, (double X0, double Y0, double X1, double Y1)? clip, FlatPath flat) =>
+        Run(path, new Xf(matrix.M11, matrix.M12, matrix.M21, matrix.M22, matrix.M31, matrix.M32, matrix.IsIdentity), tolerance, clip, flat);
+
+    /// <summary>
+    /// Flattens for rasterizing, with coordinates stored relative to an integer origin that moves with the path (recorded in
+    /// <see cref="FlatPath.OriginX"/>/<see cref="FlatPath.OriginY"/>). The integer part of the matrix translation is not applied
+    /// to the points but added to the origin, and the origin is the floor of the smallest control point; so two placements of a
+    /// path that differ by a whole-pixel translation produce bit-identical stored points. The device position of a point is its
+    /// stored value plus the origin. <paramref name="clip"/> is in device coordinates.
+    /// </summary>
+    public static FlatPath FlattenRelative(Path path, Matrix3x2 matrix, double tolerance, (double X0, double Y0, double X1, double Y1)? clip, FlatPath flat)
+    {
+        if (!float.IsFinite(matrix.M31) || !float.IsFinite(matrix.M32))
+        {
+            throw new ImageOperationException("The transform moves a path coordinate out of the finite range.");
+        }
+
+        double ipx = Math.Floor((double)matrix.M31), ipy = Math.Floor((double)matrix.M32);
+        double fx = matrix.M31 - ipx, fy = matrix.M32 - ipy;
+        double m11 = matrix.M11, m12 = matrix.M12, m21 = matrix.M21, m22 = matrix.M22;
+        float[] coords = path.Coords;
+        bool identity = matrix.IsIdentity;
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        for (int i = 0; i + 1 < coords.Length; i += 2)
+        {
+            double x = ((double)coords[i] * m11) + ((double)coords[i + 1] * m21) + fx;
+            double y = ((double)coords[i] * m12) + ((double)coords[i + 1] * m22) + fy;
+            if (!double.IsFinite(x) || !double.IsFinite(y) || (!identity && (Math.Abs(x) > 3e38 || Math.Abs(y) > 3e38)))
+            {
+                throw new ImageOperationException("The transform moves a path coordinate out of the finite range.");
+            }
+
+            minX = Math.Min(minX, x);
+            minY = Math.Min(minY, y);
+            maxX = Math.Max(maxX, x);
+            maxY = Math.Max(maxY, y);
+        }
+
+        // A path spanning more than a float can hold relative to its own corner keeps its absolute coordinates; at that size a
+        // whole-pixel move is below the precision anyway.
+        bool huge = maxX - minX > 1e38 || maxY - minY > 1e38;
+        double ox = minX == double.MaxValue || huge ? 0 : Math.Floor(minX), oy = minY == double.MaxValue || huge ? 0 : Math.Floor(minY);
+        flat.OriginX = ipx + ox;
+        flat.OriginY = ipy + oy;
+        (double, double, double, double)? local = clip is { } k ? (k.X0 - flat.OriginX, k.Y0 - flat.OriginY, k.X1 - flat.OriginX, k.Y1 - flat.OriginY) : null;
+        return Run(path, new Xf(m11, m12, m21, m22, fx - ox, fy - oy, identity && ox == 0 && oy == 0 && fx == 0 && fy == 0), tolerance, local, flat);
+    }
+
+    private readonly record struct Xf(double M11, double M12, double M21, double M22, double Tx, double Ty, bool Identity);
+
+    private static FlatPath Run(Path path, Xf matrix, double tolerance, (double X0, double Y0, double X1, double Y1)? clip, FlatPath flat)
     {
         byte[] verbs = path.Verbs;
         float[] coords = path.Coords;
-        bool identity = matrix.IsIdentity;
+        bool identity = matrix.Identity;
         int c = 0;
         double cx = 0, cy = 0, sx = 0, sy = 0;
         bool inFigure = false;
@@ -152,7 +213,7 @@ internal static class Flattener
         return flat;
     }
 
-    private static void Read(float[] coords, ref int c, Matrix3x2 m, bool identity, out double x, out double y)
+    private static void Read(float[] coords, ref int c, in Xf m, bool identity, out double x, out double y)
     {
         float fx = coords[c], fy = coords[c + 1];
         c += 2;
@@ -164,8 +225,8 @@ internal static class Flattener
         }
 
         // Double arithmetic: a large scale cannot overflow float here, and non-finite results are rejected below.
-        x = ((double)fx * m.M11) + ((double)fy * m.M21) + m.M31;
-        y = ((double)fx * m.M12) + ((double)fy * m.M22) + m.M32;
+        x = ((double)fx * m.M11) + ((double)fy * m.M21) + m.Tx;
+        y = ((double)fx * m.M12) + ((double)fy * m.M22) + m.Ty;
         if (!double.IsFinite(x) || !double.IsFinite(y) || Math.Abs(x) > 3e38 || Math.Abs(y) > 3e38)
         {
             throw new ImageOperationException("The transform moves a path coordinate out of the finite range.");

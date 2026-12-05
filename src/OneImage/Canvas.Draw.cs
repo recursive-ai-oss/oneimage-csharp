@@ -9,7 +9,8 @@ public sealed partial class Canvas
     /// <summary>
     /// Fills the inside of <paramref name="path"/> with <paramref name="brush"/>, in place. The geometry, coverage, color and
     /// option rules are those of <see cref="Image.Fill(Brush, Path, bool, IntersectionRule, float, BlendMode, AlphaComposition, bool, Matrix3x2?, Path, IntersectionRule)"/>,
-    /// and the pixels written are byte for byte what <c>Snapshot().Fill(...)</c> would show. Only the tiles the path can touch are
+    /// and the pixels written are byte for byte what <c>Snapshot().Fill(...)</c> would show, including the position independence
+    /// described there: a whole-pixel move of the shape moves the pixels and changes none of them. Only the tiles the path can touch are
     /// written (shared tiles are copied first), so a small shape on a large canvas costs a few tiles. The fill runs on the calling thread.
     /// </summary>
     /// <param name="brush">What to paint with; see <see cref="Brush"/> for solid, gradient, pattern, image and recolor brushes.</param>

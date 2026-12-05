@@ -328,13 +328,13 @@ internal sealed class LinearGradientBrush : GradientBrush
 
     protected override void Positions(int x, int y, Span<float> t)
     {
-        // t(px) = (px + 0.5 - sx) * ax + (py + 0.5 - sy) * ay; the part that does not depend on the column is added once.
-        float c = ((0.5f - _start.X) * _ax) + (((y + 0.5f) - _start.Y) * _ay);
-        float ax = _ax;
-        float fx = x;
+        // t(px) = (px + 0.5 - sx) * ax + (py + 0.5 - sy) * ay. The offset from the start is formed per pixel before the scale, so
+        // it is exact whenever the start is, and the same wherever the gradient sits or a tile happens to begin.
+        float cy = ((y + 0.5f) - _start.Y) * _ay;
+        float sx = _start.X, ax = _ax, fx = x + 0.5f;
         for (int i = 0; i < t.Length; i++)
         {
-            t[i] = ((fx + i) * ax) + c;
+            t[i] = (((fx + i) - sx) * ax) + cy;
         }
     }
 

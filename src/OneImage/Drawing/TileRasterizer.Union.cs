@@ -18,7 +18,7 @@ internal static partial class TileRasterizer
     /// contours overlap, which is what the sum of signed areas in <see cref="Antialiased"/> cannot offer: it adds the partial
     /// coverage of overlapping edges at an edge pixel and so comes out too dark there.
     /// </summary>
-    private static bool UnionAntialiased(ReadOnlySpan<Edge> edges, ReadOnlySpan<int> items, int ox, int oy, int tw, int th, RasterScratch s)
+    private static bool UnionAntialiased(ReadOnlySpan<Edge> edges, ReadOnlySpan<int> items, double kx, double ky, int tw, int th, RasterScratch s)
     {
         Array.Clear(s.SpanStart, 0, th);
         Array.Clear(s.SpanEnd, 0, th);
@@ -29,7 +29,7 @@ internal static partial class TileRasterizer
         foreach (int index in items)
         {
             ref readonly Edge e = ref edges[index];
-            if (RowsOf(in e, ox, oy, tw, th, out int r0, out int r1))
+            if (RowsOf(in e, kx, ky, tw, th, out int r0, out int r1))
             {
                 for (int r = r0; r <= r1; r++)
                 {
@@ -53,7 +53,7 @@ internal static partial class TileRasterizer
 
             if (total > 0)
             {
-                any |= BandCoverage(edges, items, ox, oy, tw, th, s, band, bandEnd, (int)total);
+                any |= BandCoverage(edges, items, kx, ky, tw, th, s, band, bandEnd, (int)total);
             }
 
             band = bandEnd;
@@ -63,27 +63,28 @@ internal static partial class TileRasterizer
     }
 
     // The pixel rows an edge has sample lines in, clipped to the tile. False when the edge is right of the tile or has none.
-    private static bool RowsOf(in Edge e, int ox, int oy, int tw, int th, out int r0, out int r1)
+    private static bool RowsOf(in Edge e, double kx, double ky, int tw, int th, out int r0, out int r1)
     {
         r0 = 0;
         r1 = -1;
-        if (Math.Min(e.X0, e.X1) >= ox + tw)
+        if ((double)Math.Min(e.X0, e.X1) + kx >= tw)
         {
             return false; // entirely right of the tile: no effect on it
         }
 
-        float lo = Math.Min(e.Y0, e.Y1) - oy, hi = Math.Max(e.Y0, e.Y1) - oy;
-        if (hi <= 0 || lo >= th)
+        double lo = Math.Min(e.Y0, e.Y1), hi = Math.Max(e.Y0, e.Y1);
+        double rLo = Math.Max(0.0, Math.Floor(lo) + ky), rHi = Math.Min(th - 1, Math.Ceiling(hi) - 1 + ky);
+        if (rLo > rHi)
         {
             return false;
         }
 
-        r0 = Math.Max(0, (int)MathF.Floor(lo));
-        r1 = Math.Min(th - 1, (int)MathF.Ceiling(hi) - 1);
-        return r1 >= r0;
+        r0 = (int)rLo;
+        r1 = (int)rHi;
+        return true;
     }
 
-    private static bool BandCoverage(ReadOnlySpan<Edge> edges, ReadOnlySpan<int> items, int ox, int oy, int tw, int th, RasterScratch s, int band, int bandEnd, int total)
+    private static bool BandCoverage(ReadOnlySpan<Edge> edges, ReadOnlySpan<int> items, double kx, double ky, int tw, int th, RasterScratch s, int band, int bandEnd, int total)
     {
         // UnionRowStart[r + 1] holds the number of edges that touch row r. The band's rows get consecutive stretches of one array.
         int[] rowStart = s.UnionRowStart;
@@ -107,7 +108,7 @@ internal static partial class TileRasterizer
         foreach (int index in items)
         {
             ref readonly Edge e = ref edges[index];
-            if (RowsOf(in e, ox, oy, tw, th, out int r0, out int r1))
+            if (RowsOf(in e, kx, ky, tw, th, out int r0, out int r1))
             {
                 for (int r = Math.Max(r0, band); r <= Math.Min(r1, bandEnd - 1); r++)
                 {
@@ -130,8 +131,9 @@ internal static partial class TileRasterizer
             bool touched = false;
             for (int k = 0; k < SubScanlines; k++)
             {
-                float y = r + ((k + 0.5f) * (1f / SubScanlines));
-                touched |= SubScanline(edges, row, ox, oy, tw, y, cov, s);
+                // Sample height in the path's relative rows: a whole row number plus the sub-scanline's offset.
+                double y = (r - ky) + ((k + 0.5) * (1.0 / SubScanlines));
+                touched |= SubScanline(edges, row, kx, tw, y, cov, s);
             }
 
             if (!touched)
@@ -176,15 +178,15 @@ internal static partial class TileRasterizer
     }
 
     // Adds the stretches with non-zero winding on the line at tile-local height y to the row's coverage. Returns whether any edge crossed it.
-    private static bool SubScanline(ReadOnlySpan<Edge> edges, ReadOnlySpan<int> row, int ox, int oy, int tw, float y, Span<float> cov, RasterScratch s)
+    private static bool SubScanline(ReadOnlySpan<Edge> edges, ReadOnlySpan<int> row, double kx, int tw, double y, Span<float> cov, RasterScratch s)
     {
         int n = 0;
-        float[] xs = s.UnionX;
+        double[] xs = s.UnionX;
         int[] dirs = s.UnionDir;
         foreach (int index in row)
         {
             ref readonly Edge e = ref edges[index];
-            float ya = e.Y0 - oy, yb = e.Y1 - oy;
+            double ya = e.Y0, yb = e.Y1;
             int dir = 1;
             if (yb < ya)
             {
@@ -206,8 +208,8 @@ internal static partial class TileRasterizer
                 dirs = s.UnionDir;
             }
 
-            float x0 = dir > 0 ? e.X0 : e.X1, x1 = dir > 0 ? e.X1 : e.X0;
-            xs[n] = x0 + ((y - ya) * ((x1 - x0) / (yb - ya))) - ox;
+            double x0 = dir > 0 ? e.X0 : e.X1, x1 = dir > 0 ? e.X1 : e.X0;
+            xs[n] = x0 + ((y - ya) * ((x1 - x0) / (yb - ya)));
             dirs[n] = dir;
             n++;
         }
@@ -223,7 +225,7 @@ internal static partial class TileRasterizer
         }
 
         int winding = 0;
-        float start = 0f;
+        double start = 0;
         for (int j = 0; j < n; j++)
         {
             int before = winding;
@@ -234,31 +236,34 @@ internal static partial class TileRasterizer
             }
             else if (before != 0 && winding == 0)
             {
-                AddStretch(cov, start, xs[j], tw);
+                AddStretch(cov, start, xs[j], kx, tw);
             }
         }
 
         if (winding != 0)
         {
             // Edges right of the image were dropped, so a stretch that is still open goes on to the end of the tile.
-            AddStretch(cov, start, tw, tw);
+            AddStretch(cov, start, double.MaxValue, kx, tw);
         }
 
         return true;
     }
 
-    // Adds (b - a) per pixel covered, in 1/SubScanlines units, for the stretch [a, b) of one sub-scanline.
-    private static void AddStretch(Span<float> cov, float a, float b, int tw)
+    // Adds (b - a) per pixel covered, in 1/SubScanlines units, for the stretch [a, b) of one sub-scanline. a and b are in the
+    // path's relative coordinates; relative cell c is tile column c + kx. Fractions are taken within relative cells, so they do
+    // not depend on where the tile border falls.
+    private static void AddStretch(Span<float> cov, double a, double b, double kx, int tw)
     {
-        const float w = 1f / SubScanlines;
-        if (a < 0f)
+        const double w = 1.0 / SubScanlines;
+        double lo = -kx, hi = tw - kx;
+        if (a < lo)
         {
-            a = 0f;
+            a = lo;
         }
 
-        if (b > tw)
+        if (b > hi)
         {
-            b = tw;
+            b = hi;
         }
 
         if (!(b > a))
@@ -266,22 +271,23 @@ internal static partial class TileRasterizer
             return;
         }
 
-        int ia = (int)a, ib = (int)b;
+        double fa = Math.Floor(a), fb = Math.Floor(b);
+        int ia = (int)Math.Clamp(fa + kx, 0.0, tw - 1), ib = (int)Math.Clamp(fb + kx, 0.0, tw);
         if (ia == ib)
         {
-            cov[ia] += (b - a) * w;
+            cov[ia] += (float)((b - a) * w);
             return;
         }
 
-        cov[ia] += (ia + 1 - a) * w;
+        cov[ia] += (float)((fa + 1 - a) * w);
         for (int x = ia + 1; x < ib; x++)
         {
-            cov[x] += w;
+            cov[x] += (float)w;
         }
 
         if (ib < tw)
         {
-            cov[ib] += (b - ib) * w;
+            cov[ib] += (float)((b - fb) * w);
         }
     }
 }

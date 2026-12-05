@@ -25,6 +25,16 @@ public sealed partial class Image
     /// according to its center. <paramref name="rule"/> decides what is inside for self-overlapping paths.
     /// </para>
     /// <para>
+    /// <b>Position independence.</b> Moving the shape by a whole number of pixels (a whole-pixel change of the translation in
+    /// <paramref name="transform"/>, or a path built a whole number of pixels away from exactly representable coordinates) changes
+    /// the coverage of no pixel by a single bit, wherever the shape lands relative to tile borders or the image edge. The
+    /// fractional part of the translation and all other matrix terms are used as given, so the guarantee holds when the fraction
+    /// is itself exact in a float (a float cannot keep a fraction once the translation is large: 0.3f + 100 and 0.3f + 1000 are
+    /// different numbers). A brush that moves with the shape (gradient points, pattern origin) gives the same pixels when its
+    /// own coordinates are exact in the same way. Strokes, built before filling, inherit this only when the stroked path is moved
+    /// through <c>transform</c> rather than rebuilt at the new place.
+    /// </para>
+    /// <para>
     /// <b>Color.</b> The brush color is used as numbers in the image's own color space (an sRGB image takes sRGB values; no
     /// profile conversion happens). The operator (<paramref name="blend"/> with <paramref name="composition"/>) is applied at full
     /// strength with the brush color scaled by <paramref name="opacity"/>, and the result is mixed with the existing pixel by the

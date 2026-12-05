@@ -7,8 +7,8 @@ internal sealed class RasterScratch
 {
     private static readonly ConcurrentBag<RasterScratch> Pool = [];
 
-    /// <summary>Coverage accumulation: one row of Tile.Size + 2 cells per tile row (see <see cref="TileRasterizer"/>).</summary>
-    public readonly float[] Accum = new float[(Tile.Size + 2) * Tile.Size];
+    /// <summary>Coverage accumulation in fixed point (see <see cref="TileRasterizer.One"/>): one row of Tile.Size + 2 cells per tile row.</summary>
+    public readonly long[] Accum = new long[(Tile.Size + 2) * Tile.Size];
 
     /// <summary>Final coverage 0..1, Tile.Size cells per row. Only the span of each row listed in <see cref="SpanStart"/>/<see cref="SpanEnd"/> is meaningful.</summary>
     public readonly float[] Coverage = new float[Tile.Size * Tile.Size];
@@ -73,10 +73,10 @@ internal sealed class RasterScratch
     // and the crossings of one sub-scanline.
     public int[] UnionRowStart = new int[Tile.Size + 2];
     public int[] UnionEntries = [];
-    public float[] UnionX = new float[64];
+    public double[] UnionX = new double[64];
     public int[] UnionDir = new int[64];
 
-    public readonly record struct Crossing(int Row, float X, int Dir);
+    public readonly record struct Crossing(int Row, double X, int Dir);
 }
 
 /// <summary>
@@ -87,7 +87,15 @@ internal sealed class RasterScratch
 /// signed winding-weighted area covered. Non-zero takes <c>min(|sum|, 1)</c>; even-odd folds the sum into a triangle wave of
 /// period 2. This is exact for shapes whose edges do not overlap inside one pixel; where edges of opposite winding cross in a
 /// single pixel the signed areas cancel, which slightly under-covers that pixel. Sums closer than 1/1024 to 0 or 1 snap to
-/// them so float rounding never leaves faint speckles.
+/// them so rounding never leaves faint speckles.
+/// </para>
+/// <para>
+/// <b>Translation invariance.</b> Edges are relative to the path's own integer origin (see <see cref="Raster"/>), and everything
+/// that decides a pixel's value is computed from those relative numbers: where an edge crosses a row boundary, which cell it
+/// enters, the fraction of a cell it covers. The tile only contributes whole numbers (which relative row and column its first
+/// pixel is), and nothing is cut at a tile border. The area a cell receives is rounded to a multiple of 2⁻²⁴ before it is
+/// added to the row's integer accumulator, so the order and grouping of the additions cannot matter either. Hence a path moved
+/// by whole pixels paints exactly the same coverage, whichever tiles and columns it lands on.
 /// </para>
 /// <para>
 /// <b>Aliased coverage</b> samples the shape at pixel centers: a pixel is inside when the point (x + 0.5, y + 0.5) is, with the
@@ -97,6 +105,11 @@ internal sealed class RasterScratch
 internal static partial class TileRasterizer
 {
     private const float Snap = 1f / 1024f;
+
+    /// <summary>Fixed-point unit of the anti-aliased accumulator: a fully covered pixel adds up to this value.</summary>
+    internal const long One = 1L << 24;
+
+    private const long SnapFixed = One / 1024;
     private static readonly CrossingComparer Comparer = new();
 
     /// <summary>Computes coverage for tile (tx, ty), whose valid size is <paramref name="tw"/>×<paramref name="th"/>. Returns false when no pixel has coverage.</summary>
@@ -108,12 +121,14 @@ internal static partial class TileRasterizer
             return false;
         }
 
+        // Relative column/row of the path's origin inside this tile: whole numbers, the only way the tile enters the arithmetic.
+        double kx = raster.OriginX - (tx << Tile.Shift), ky = raster.OriginY - (ty << Tile.Shift);
         if (antialias && rule == IntersectionRule.NonZero && raster.UnionCoverage)
         {
-            return UnionAntialiased(raster.Edges, items, tx << Tile.Shift, ty << Tile.Shift, tw, th, s);
+            return UnionAntialiased(raster.Edges, items, kx, ky, tw, th, s);
         }
 
-        return antialias ? Antialiased(raster.Edges, items, tx << Tile.Shift, ty << Tile.Shift, tw, th, s, rule) : Aliased(raster.Edges, items, tx << Tile.Shift, ty << Tile.Shift, tw, th, s, rule);
+        return antialias ? Antialiased(raster.Edges, items, kx, ky, tw, th, s, rule) : Aliased(raster.Edges, items, kx, ky, tw, th, s, rule);
     }
 
     /// <summary>
@@ -162,7 +177,7 @@ internal static partial class TileRasterizer
         }
     }
 
-    private static bool Antialiased(ReadOnlySpan<Edge> edges, ReadOnlySpan<int> items, int ox, int oy, int tw, int th, RasterScratch s, IntersectionRule rule)
+    private static bool Antialiased(ReadOnlySpan<Edge> edges, ReadOnlySpan<int> items, double kx, double ky, int tw, int th, RasterScratch s, IntersectionRule rule)
     {
         const int stride = Tile.Size + 2;
         if (s.AccumUnclean)
@@ -175,12 +190,12 @@ internal static partial class TileRasterizer
         foreach (int index in items)
         {
             ref readonly Edge e = ref edges[index];
-            if (Math.Min(e.X0, e.X1) >= ox + tw)
+            if ((double)Math.Min(e.X0, e.X1) + kx >= tw)
             {
                 continue; // entirely right of the tile: no effect on it
             }
 
-            Accumulate(s, e.X0 - ox, e.Y0 - oy, e.X1 - ox, e.Y1 - oy, tw, th);
+            Accumulate(s, in e, kx, ky, tw, th);
         }
 
         bool any = false;
@@ -197,9 +212,9 @@ internal static partial class TileRasterizer
             // touched one the sum no longer changes, so the coverage is constant. Only the touched cells are summed.
             int from = s.RowMin[r];
             int to = Math.Min(s.RowMax[r] + 1, tw);
-            Span<float> accRow = s.Accum.AsSpan(r * stride, stride);
+            Span<long> accRow = s.Accum.AsSpan(r * stride, stride);
             Span<float> cov = s.Coverage.AsSpan(r * Tile.Size, tw);
-            float sum = 0;
+            long sum = 0;
             int first = -1, last = -1;
             for (int x = from; x < to; x++)
             {
@@ -232,9 +247,8 @@ internal static partial class TileRasterizer
                 }
             }
 
-            // Leave the accumulator zero for the next edge set (cells up to RowMax can hold values, including the one past the tile).
-            accRow[from..Math.Min(s.RowMax[r] + 1, stride - 1)].Clear();
-            accRow[stride - 1] = 0f;
+            // Leave the accumulator zero for the next edge set.
+            accRow[from..to].Clear();
             if (first >= 0)
             {
                 s.SpanStart[r] = first;
@@ -247,226 +261,200 @@ internal static partial class TileRasterizer
         return any;
     }
 
-    private static float CoverageOf(float sum, IntersectionRule rule)
+    private static float CoverageOf(long sum, IntersectionRule rule)
     {
-        float a = MathF.Abs(sum);
-        float c;
+        long a = sum < 0 ? -sum : sum;
+        long c;
         if (rule == IntersectionRule.NonZero)
         {
-            c = a > 1f ? 1f : a;
+            c = a > One ? One : a;
         }
         else
         {
-            a -= 2f * MathF.Floor(a * 0.5f);
-            c = a > 1f ? 2f - a : a;
+            a &= (2 * One) - 1;
+            c = a > One ? (2 * One) - a : a;
         }
 
-        if (c < Snap)
+        if (c < SnapFixed)
         {
             return 0f;
         }
 
-        return c > 1f - Snap ? 1f : c;
+        return c > One - SnapFixed ? 1f : (float)c * (1f / One);
     }
 
-    // Adds one edge (tile-local coordinates) to the accumulation buffer, cutting it to the tile's columns first.
-    private static void Accumulate(RasterScratch s, float x0, float y0, float x1, float y1, int tw, int th)
+    // Adds one edge to the accumulator. The edge is in the path's relative coordinates; (kx, ky) is the relative column and row of
+    // the tile's first pixel, negated: relative cell c is tile column c + kx, relative row j is tile row j + ky.
+    private static void Accumulate(RasterScratch s, in Edge e, double kx, double ky, int tw, int th)
     {
+        double x0 = e.X0, y0 = e.Y0, x1 = e.X1, y1 = e.Y1;
+        long dir = 1;
+        if (y0 > y1)
+        {
+            (x0, x1) = (x1, x0);
+            (y0, y1) = (y1, y0);
+            dir = -1;
+        }
+
         if (y0 == y1)
         {
             return;
         }
 
-        float dir = 1f;
-        if (y0 > y1)
-        {
-            (x0, x1) = (x1, x0);
-            (y0, y1) = (y1, y0);
-            dir = -1f;
-        }
-
-        if (y1 <= 0 || y0 >= th)
+        double rowLo = Math.Max(0.0, Math.Floor(y0) + ky), rowHi = Math.Min(th - 1, Math.Ceiling(y1) - 1 + ky);
+        if (rowLo > rowHi)
         {
             return;
         }
 
-        float dxdy = (x1 - x0) / (y1 - y0);
-        if (y0 < 0)
-        {
-            x0 -= y0 * dxdy;
-            y0 = 0;
-        }
-
-        if (y1 > th)
-        {
-            x1 -= (y1 - th) * dxdy;
-            y1 = th;
-        }
-
-        float w = tw;
-        if (x0 >= w && x1 >= w)
-        {
-            return;
-        }
-
-        if (x0 <= 0 && x1 <= 0)
-        {
-            Line(s, 0, y0, 0, y1, dir, tw, th);
-            return;
-        }
-
-        if (x0 >= 0 && x0 <= w && x1 >= 0 && x1 <= w)
-        {
-            Line(s, x0, y0, x1, y1, dir, tw, th);
-            return;
-        }
-
-        // Crosses the left and/or right column boundary: left of it the edge acts as a vertical at x = 0, right of it it is dropped.
-        float dx = x1 - x0;
-        float ta = -x0 / dx, tb = (w - x0) / dx;
-        if (ta > tb)
-        {
-            (ta, tb) = (tb, ta);
-        }
-
-        Span<float> ts = [0f, 0f, 0f, 0f];
-        int k = 0;
-        ts[k++] = 0;
-        if (ta > 0 && ta < 1)
-        {
-            ts[k++] = ta;
-        }
-
-        if (tb > 0 && tb < 1)
-        {
-            ts[k++] = tb;
-        }
-
-        ts[k++] = 1;
-        float dy = y1 - y0;
-        for (int i = 0; i + 1 < k; i++)
-        {
-            float ax = x0 + (dx * ts[i]), ay = i == 0 ? y0 : y0 + (dy * ts[i]);
-            float bx = x0 + (dx * ts[i + 1]), by = i + 2 == k ? y1 : y0 + (dy * ts[i + 1]);
-            float mid = (ax + bx) * 0.5f;
-            if (mid <= 0)
-            {
-                Line(s, 0, ay, 0, by, dir, tw, th);
-            }
-            else if (mid < w)
-            {
-                Line(s, Math.Clamp(ax, 0f, w), ay, Math.Clamp(bx, 0f, w), by, dir, tw, th);
-            }
-        }
-    }
-
-    // y0 < y1, x within [0, tw]. Splits the edge by pixel row, and each row by pixel column, adding signed trapezoid areas.
-    private static void Line(RasterScratch s, float x0, float y0, float x1, float y1, float dir, int tw, int th)
-    {
+        double slope = (x1 - x0) / (y1 - y0);
+        double xmin = Math.Min(x0, x1), xmax = Math.Max(x0, x1);
         const int stride = Tile.Size + 2;
-        if (y1 <= y0)
+        double cTile0 = -kx;
+        double cTileEnd = cTile0 + tw - 1;
+        long[] acc = s.Accum;
+        int rEnd = (int)rowHi;
+        for (int r = (int)rowLo; r <= rEnd; r++)
         {
-            return;
-        }
-
-        float dxdy = (x1 - x0) / (y1 - y0);
-        float x = x0;
-        int rowStart = (int)y0;
-        int rowEnd = Math.Min((int)MathF.Ceiling(y1), th);
-        float fw = tw;
-        Span<float> acc = s.Accum;
-        for (int r = rowStart; r < rowEnd; r++)
-        {
-            float top = MathF.Max(r, y0), bottom = MathF.Min(r + 1, y1);
-            float dy = bottom - top;
-            float xnext = x + (dxdy * dy);
-            float d = dy * dir;
-            float xa = x < xnext ? x : xnext, xb = x < xnext ? xnext : x;
-            xa = MathF.Max(xa, 0f);
-            xb = MathF.Min(xb, fw);
-            int o = r * stride;
-            float xaFloor = MathF.Floor(xa);
-            int xi0 = (int)xaFloor;
-            int xi1 = (int)MathF.Ceiling(xb);
-            int xEnd = xi1 <= xi0 + 1 ? xi0 + 1 : xi1;
-            if (s.Dirty[r])
+            // The piece of the edge inside relative row j, with x taken from the edge's own line at the row borders.
+            double j = r - ky;
+            double top = j > y0 ? j : y0, bot = j + 1 < y1 ? j + 1 : y1;
+            double dy = bot - top;
+            if (!(dy > 0))
             {
-                if (xi0 < s.RowMin[r])
+                // Rows this far from the origin (beyond 2^53) cannot be told apart: an edge that spans the row covers all of it.
+                if (j + 1 == j && y0 <= j && y1 >= j)
                 {
-                    s.RowMin[r] = xi0;
+                    dy = 1;
+                    bot = top;
+                }
+                else
+                {
+                    continue;
+                }
+            }
+
+            double xa = top == y0 ? x0 : Math.Clamp(x0 + ((top - y0) * slope), xmin, xmax);
+            double xb = bot == y1 ? x1 : Math.Clamp(x0 + ((bot - y0) * slope), xmin, xmax);
+            double xl = xa < xb ? xa : xb, xr = xa < xb ? xb : xa;
+            double cl = Math.Floor(xl), cr = Math.Floor(xr);
+            if (cl > cTileEnd)
+            {
+                continue; // right of the tile
+            }
+
+            long qFull = dir * (long)Math.Floor((dy * One) + 0.5);
+            int o = r * stride;
+            double inv = xr > xl ? 1.0 / (xr - xl) : 0.0;
+            double last = cr + 1;
+            int tMin, tMax;
+            if (last < cTile0)
+            {
+                // Left of the tile: only its total (the winding it starts the row with) matters.
+                acc[o] += qFull;
+                tMin = 0;
+                tMax = 0;
+            }
+            else
+            {
+                double cs = cl > cTile0 ? cl : cTile0;
+                double ce = last < cTileEnd ? last : cTileEnd;
+                long prev = 0;
+                int t0 = (int)Math.Clamp(cs + kx, 0.0, tw - 1);
+                int count = ce >= cs ? (int)Math.Min(ce - cs, tw - 1 - t0) : 0;
+                for (int step = 0; step <= count; step++)
+                {
+                    double c = cs + step;
+                    long q;
+                    if (c >= last)
+                    {
+                        q = qFull;
+                    }
+                    else
+                    {
+                        double area;
+                        if (inv == 0.0)
+                        {
+                            area = (cl + 1) - xl; // vertical piece: only its own cell has partial cover
+                        }
+                        else
+                        {
+                            // Average over the piece of the column's coverage clamp(c + 1 - x, 0, 1): the part left of the
+                            // column counts fully, the part inside it by the integral of 1 - (x - c).
+                            double left = Math.Min(xr, c) - xl;
+                            if (left < 0)
+                            {
+                                left = 0;
+                            }
+
+                            double u = xl > c ? xl : c, v = xr < c + 1 ? xr : c + 1;
+                            double mid = 0;
+                            if (v > u)
+                            {
+                                double tu = u - c, tv = v - c;
+                                mid = (tv - (tv * tv * 0.5)) - (tu - (tu * tu * 0.5));
+                            }
+
+                            area = (left + mid) * inv;
+                            if (area > 1.0)
+                            {
+                                area = 1.0;
+                            }
+                        }
+
+                        q = dir * (long)Math.Floor((dy * area * One) + 0.5);
+                    }
+
+                    acc[o + t0 + step] += q - prev;
+                    prev = q;
                 }
 
-                if (xEnd > s.RowMax[r])
+                tMin = t0;
+                tMax = t0 + count;
+            }
+
+            if (s.Dirty[r])
+            {
+                if (tMin < s.RowMin[r])
                 {
-                    s.RowMax[r] = xEnd;
+                    s.RowMin[r] = tMin;
+                }
+
+                if (tMax > s.RowMax[r])
+                {
+                    s.RowMax[r] = tMax;
                 }
             }
             else
             {
                 s.Dirty[r] = true;
-                s.RowMin[r] = xi0;
-                s.RowMax[r] = xEnd;
+                s.RowMin[r] = tMin;
+                s.RowMax[r] = tMax;
             }
-
-            if (xi1 <= xi0 + 1)
-            {
-                float xmf = (0.5f * (xa + xb)) - xaFloor;
-                acc[o + xi0] += d - (d * xmf);
-                acc[o + xi0 + 1] += d * xmf;
-            }
-            else
-            {
-                float inv = 1f / (xb - xa);
-                float xaf = xa - xaFloor;
-                float a0 = 0.5f * inv * (1f - xaf) * (1f - xaf);
-                float xbf = xb - xi1 + 1f;
-                float am = 0.5f * inv * xbf * xbf;
-                acc[o + xi0] += d * a0;
-                if (xi1 == xi0 + 2)
-                {
-                    acc[o + xi0 + 1] += d * (1f - a0 - am);
-                }
-                else
-                {
-                    float a1 = inv * (1.5f - xaf);
-                    acc[o + xi0 + 1] += d * (a1 - a0);
-                    for (int xi = xi0 + 2; xi < xi1 - 1; xi++)
-                    {
-                        acc[o + xi] += d * inv;
-                    }
-
-                    float a2 = a1 + ((xi1 - xi0 - 3) * inv);
-                    acc[o + xi1 - 1] += d * (1f - a2 - am);
-                }
-
-                acc[o + xi1] += d * am;
-            }
-
-            x = xnext;
         }
     }
 
-    private static bool Aliased(ReadOnlySpan<Edge> edges, ReadOnlySpan<int> items, int ox, int oy, int tw, int th, RasterScratch s, IntersectionRule rule)
+    private static bool Aliased(ReadOnlySpan<Edge> edges, ReadOnlySpan<int> items, double kx, double ky, int tw, int th, RasterScratch s, IntersectionRule rule)
     {
         s.CrossingCount = 0;
         foreach (int index in items)
         {
             ref readonly Edge e = ref edges[index];
-            float ylo = Math.Min(e.Y0, e.Y1) - oy, yhi = Math.Max(e.Y0, e.Y1) - oy;
-            // Rows whose center y + 0.5 lies in [ylo, yhi).
-            int r0 = Math.Max(0, (int)MathF.Ceiling(ylo - 0.5f));
-            int r1 = Math.Min(th, (int)MathF.Ceiling(yhi - 0.5f));
-            if (r0 >= r1)
+            double ylo = Math.Min(e.Y0, e.Y1), yhi = Math.Max(e.Y0, e.Y1);
+            // Relative rows j whose center j + 0.5 lies in [ylo, yhi), as tile rows j + ky.
+            double rLo = Math.Max(0.0, Math.Ceiling(ylo - 0.5) + ky), rHi = Math.Min(th - 1, Math.Ceiling(yhi - 0.5) - 1 + ky);
+            if (rLo > rHi)
             {
                 continue;
             }
 
-            float dxdy = (e.X1 - e.X0) / (e.Y1 - e.Y0);
+            double dxdy = ((double)e.X1 - e.X0) / ((double)e.Y1 - e.Y0);
             int dir = e.Y1 > e.Y0 ? 1 : -1;
-            for (int r = r0; r < r1; r++)
+            int rEnd = (int)rHi;
+            for (int r = (int)rLo; r <= rEnd; r++)
             {
-                float yc = oy + r + 0.5f;
-                float x = e.X0 + ((yc - e.Y0) * dxdy) - ox;
+                double yc = (r - ky) + 0.5;
+                double x = e.X0 + ((yc - e.Y0) * dxdy);
                 if (s.CrossingCount == s.Crossings.Length)
                 {
                     Array.Resize(ref s.Crossings, s.Crossings.Length * 2);
@@ -509,9 +497,9 @@ internal static partial class TileRasterizer
                 }
 
                 // Pixels whose center x + 0.5 lies in [xa, xb).
-                int a = Math.Max(0, (int)MathF.Ceiling(s.Crossings[k].X - 0.5f));
+                int a = PixelOf(s.Crossings[k].X, kx, tw);
                 // Edges right of the image were dropped, so after the last crossing an inside run goes on to the tile end.
-                int b = k + 1 < j ? Math.Min(tw, (int)MathF.Ceiling(s.Crossings[k + 1].X - 0.5f)) : tw;
+                int b = k + 1 < j ? PixelOf(s.Crossings[k + 1].X, kx, tw) : tw;
                 if (a < b)
                 {
                     cov[a..b].Fill(1f);
@@ -531,6 +519,13 @@ internal static partial class TileRasterizer
         }
 
         return any;
+    }
+
+    // First tile column whose center lies at or right of the relative position x, clamped to [0, tw].
+    private static int PixelOf(double x, double kx, int tw)
+    {
+        double p = Math.Ceiling(x - 0.5) + kx;
+        return p <= 0 ? 0 : p >= tw ? tw : (int)p;
     }
 
     private sealed class CrossingComparer : IComparer<RasterScratch.Crossing>
