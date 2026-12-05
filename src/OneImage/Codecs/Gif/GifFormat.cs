@@ -12,7 +12,7 @@ namespace OneImage;
 /// <see cref="Image.LoopCount"/> is the total number of plays: 0 for forever, 1 when the file has no NETSCAPE2.0 extension, otherwise the stored repeat count plus one. An XMP packet in an
 /// application extension is exposed as <see cref="ImageMetadata.Xmp"/>. Interlaced frames are de-interlaced. A frame whose LZW data
 /// ends early (no end code, or a cut-off file) keeps the pixels that were decoded and leaves the rest showing what was beneath;
-/// invalid LZW codes throw <see cref="ImageFormatException"/>. Frame count and the total pixel count over all frames are checked
+/// invalid LZW codes throw <see cref="ImageFormatException"/>. A frame with neither a local nor a global color table still decodes, as in browsers: its transparent index (and any pixel the data does not reach) is transparent, and every other index is opaque black; the same holds for indices past the end of a table. Frame count and the total pixel count over all frames are checked
 /// against <see cref="ImageLimits"/> before any pixel memory is allocated.</para>
 /// <para><b>Writing.</b> Alpha is binary: pixels with alpha below 128 are transparent, the others opaque. A frame whose colors fit the
 /// palette is written exactly; otherwise it is quantized (see <see cref="Image.Quantize"/>) and dithered per

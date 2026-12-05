@@ -30,6 +30,7 @@ public class GifTestdataTests
             new(15, 15, 30, 20, MagickCorpus.Pattern(30, 20, 12, 12, true), GifDisposeMethod.Background, 3),
             new(0, 0, 10, 10, MagickCorpus.Pattern(10, 10, 13, 5, false), GifDisposeMethod.None, 3),
         ], 2));
+        yield return ("ok-no-color-table.gif", Convert.FromBase64String("R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="));
         byte[] badCode = GifBuilder.Build(4, 4, Pal, [new GifBuilder.Frame(0, 0, 4, 4, Ramp(16))]);
         badCode[Array.IndexOf(badCode, (byte)0x2C) + 12] = 0x3C;
         yield return ("format-bad-lzw-code.gif", badCode);

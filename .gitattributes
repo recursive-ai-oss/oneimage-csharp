@@ -9,3 +9,4 @@ tests/testdata/compression/valid-long-codes-* binary
 tests/testdata/metafile/** binary
 tests/testdata/icc/** binary
 tests/testdata/kitfix/** binary
+tests/testdata/gif/** binary

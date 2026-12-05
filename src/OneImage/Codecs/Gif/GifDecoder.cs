@@ -646,6 +646,16 @@ internal sealed class GifDecoder : IImageDecoder, ICheapTileDecoder
         }
     }
 
+    /// <summary>The palette of a frame that has no color table: all 256 indices opaque black.</summary>
+    private static readonly uint[] NoTablePalette = CreateNoTablePalette();
+
+    private static uint[] CreateNoTablePalette()
+    {
+        var pal = new uint[256];
+        Array.Fill(pal, 0xFF000000u);
+        return pal;
+    }
+
     private static void DrawFrame(GifByteReader reader, GifState s, GifFrameRecord f, byte[] canvas, ImageLimits limits, CancellationToken ct)
     {
         if (f.Width == 0 || f.Height == 0)
@@ -653,7 +663,9 @@ internal sealed class GifDecoder : IImageDecoder, ICheapTileDecoder
             return;
         }
 
-        uint[] pal = f.LocalPalette ?? s.GlobalPalette ?? throw new ImageFormatException("A frame has no color table.");
+        // A frame with neither a local nor a global table is still drawn, as browsers do: every index except the transparent one
+        // is opaque black, and pixels the data never reaches stay transparent.
+        uint[] pal = f.LocalPalette ?? s.GlobalPalette ?? NoTablePalette;
         if (f.MinCodeSize is < 2 or > 8)
         {
             throw new ImageFormatException($"Invalid LZW minimum code size {f.MinCodeSize}.");

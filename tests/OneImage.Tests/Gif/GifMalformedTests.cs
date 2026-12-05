@@ -36,6 +36,48 @@ public class GifMalformedTests
     }
 
     [Fact]
+    public void SingleTransparentPixelWithoutAnyColorTableDecodes()
+    {
+        byte[] gif = Convert.FromBase64String("R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==");
+        Rgba32[] px = Image.Load(gif).ToArray<Rgba32>();
+        Assert.Equal([new Rgba32(0, 0, 0, 0)], px);
+    }
+
+    [Fact]
+    public void FrameWithoutColorTableIsBlackExceptTransparentIndexAndUnreachedPixels()
+    {
+        // 4x3 frame, transparent index 2, data covers 8 of 12 pixels: indices 0,1,2,3 repeated.
+        byte[] idx = [0, 1, 2, 3, 0, 1, 2, 3];
+        byte[] gif = GifBuilder.Build(4, 3, null, [new GifBuilder.Frame(0, 0, 4, 3, idx, Transparent: 2, EndCode: false)]);
+        Image img = Load(gif);
+        Assert.Equal(1, img.FrameCount);
+        Rgba32[] px = GifTestUtil.Pixels(img);
+        var black = new Rgba32(0, 0, 0, 255);
+        for (int i = 0; i < 8; i++)
+        {
+            Assert.Equal(idx[i] == 2 ? default : black, px[i]);
+        }
+
+        Assert.All(px.Skip(8), p => Assert.Equal(default, p));
+    }
+
+    [Fact]
+    public void NoTableFrameCompositesInAnAnimation()
+    {
+        byte[] gif = GifBuilder.Build(2, 2, null,
+        [
+            new GifBuilder.Frame(0, 0, 2, 2, [1, 1, 1, 1]),
+            new GifBuilder.Frame(0, 0, 1, 1, [0], LocalRgb: Pal.AsSpan(0, 6).ToArray(), Transparent: 1),
+        ], loop: 0);
+        Image img = Load(gif);
+        Assert.Equal(2, img.FrameCount);
+        Assert.All(GifTestUtil.Pixels(img, 0), p => Assert.Equal(new Rgba32(0, 0, 0, 255), p));
+        Rgba32[] second = GifTestUtil.Pixels(img, 1);
+        Assert.Equal(new Rgba32(255, 0, 0, 255), second[0]);
+        Assert.Equal(new Rgba32(0, 0, 0, 255), second[1]);
+    }
+
+    [Fact]
     public void ReaderKeepsFramesBeforeAFileThatIsCutOff()
     {
         byte[] full = GifBuilder.Build(8, 8, Pal, [new GifBuilder.Frame(0, 0, 8, 8, Ramp(64)), new GifBuilder.Frame(0, 0, 8, 8, Ramp(64))], loop: 0);

@@ -443,7 +443,7 @@ Format-less entry points (`Thumbnail`, `Load` without options) use `ImageConfigu
 | PNG | all color types, depths 1–16, Adam7, tRNS, APNG | 8/16-bit gray, gray+alpha, RGB, RGBA; automatic or required palette (`PngColorMode`); APNG; levels 0–9; filter choice |
 | JPEG | baseline, extended and progressive, Huffman or arithmetic, 8- and 12-bit, gray/YCbCr/RGB/CMYK/YCCK, restart markers; DCT scaling 1/2, 1/4, 1/8. Not lossless or hierarchical | baseline or progressive; quality 1–100; 4:2:0/4:2:2/4:4:0/4:4:4; optimized tables; gray, RGB and CMYK |
 | WebP | lossy (VP8), lossless (VP8L), alpha, animation | lossy, lossless, alpha, animation |
-| GIF | GIF87a/89a, animation, transparency, disposal, loop count | global/local palettes, ≤256 colors, dithering (none, Floyd–Steinberg, ordered), frame differencing |
+| GIF | GIF87a/89a, animation, transparency, disposal, loop count; a frame with no color table shows its transparent index as transparent and every other index as opaque black | global/local palettes, ≤256 colors, dithering (none, Floyd–Steinberg, ordered), frame differencing |
 | TIFF | strips and tiles, BigTIFF, none/LZW/Deflate/PackBits/JPEG/CCITT G3 and G4, predictors, planar, 1–16-bit and 32-bit float; gray/RGB/palette/CMYK; multi-page. Signed and 64-bit samples, plain YCbCr and CIELab are rejected with an error | none/LZW/Deflate/PackBits, 8/16/32f, multi-page, BigTIFF |
 | BMP | 1–32 bpp, RLE, V4/V5 headers | 24/32 bpp |
 | ICO | yes (BMP and PNG entries; each size is a frame) | yes |
