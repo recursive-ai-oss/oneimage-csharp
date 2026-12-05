@@ -16,9 +16,8 @@ internal sealed class RasterScratch
 
     public readonly int[] SpanStart = new int[Tile.Size];
     public readonly int[] SpanEnd = new int[Tile.Size];
-    public readonly bool[] Dirty = new bool[Tile.Size];
 
-    // The first and last accumulator cell an edge touched in each dirty row, so only that part is read and cleared again.
+    // The first and last accumulator cell an edge touched in each row (RowMax is -1 for a row nothing touched), so only that part is read and cleared again.
     public readonly int[] RowMin = new int[Tile.Size];
     public readonly int[] RowMax = new int[Tile.Size];
 
@@ -187,7 +186,8 @@ internal static partial class TileRasterizer
         }
 
         s.AccumUnclean = true;
-        Array.Clear(s.Dirty, 0, th);
+        Array.Fill(s.RowMin, int.MaxValue, 0, th);
+        Array.Fill(s.RowMax, -1, 0, th);
         foreach (int index in items)
         {
             ref readonly Edge e = ref edges[index];
@@ -204,7 +204,7 @@ internal static partial class TileRasterizer
         {
             s.SpanStart[r] = 0;
             s.SpanEnd[r] = 0;
-            if (!s.Dirty[r])
+            if (s.RowMax[r] < 0)
             {
                 continue;
             }
@@ -376,14 +376,9 @@ internal static partial class TileRasterizer
             if (leftOfTile)
             {
                 acc[r * stride] += dir * (long)Math.Floor((dy * One) + 0.5);
-                if (s.Dirty[r])
+                s.RowMin[r] = 0;
+                if (s.RowMax[r] < 0)
                 {
-                    s.RowMin[r] = 0;
-                }
-                else
-                {
-                    s.Dirty[r] = true;
-                    s.RowMin[r] = 0;
                     s.RowMax[r] = 0;
                 }
 
@@ -498,22 +493,13 @@ internal static partial class TileRasterizer
                 tMax = t0 + count;
             }
 
-            if (s.Dirty[r])
+            if (tMin < s.RowMin[r])
             {
-                if (tMin < s.RowMin[r])
-                {
-                    s.RowMin[r] = tMin;
-                }
-
-                if (tMax > s.RowMax[r])
-                {
-                    s.RowMax[r] = tMax;
-                }
-            }
-            else
-            {
-                s.Dirty[r] = true;
                 s.RowMin[r] = tMin;
+            }
+
+            if (tMax > s.RowMax[r])
+            {
                 s.RowMax[r] = tMax;
             }
         }
