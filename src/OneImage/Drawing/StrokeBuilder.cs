@@ -35,6 +35,15 @@ internal sealed class StrokeBuilder : IDashSink
     // Overlapping outlines with more verbs than this are not merged into a union (see Build).
     private const int MaxMergeVerbs = 1 << 12;
 
+    // Figures with more segments than this keep the single outline even where the stroke is wider than a corner (a sweep outline
+    // takes up to nine commands per segment, which a plot of millions of points must not).
+    private const int MaxSweepSegments = 1 << 16;
+
+    // Turning angle, over a stretch of path 2r long, beyond which the radius of curvature is below the half-width r (a little under 2
+    // radians, so the edge case is on the sweep side); and the cosine of the largest turn counted as part of a curve (one radian).
+    private const double SweepTurn = 1.9;
+    private const double SmoothCos = 0.5403;
+
     private readonly double _r;
     private readonly StrokeJoin _join;
     private readonly StrokeCap _cap;
@@ -47,11 +56,13 @@ internal sealed class StrokeBuilder : IDashSink
     private bool _pendingMove;
     private bool _overlaps;
     private bool _overlapsWhole;
+    private bool _sweep;
 
     private double[] _pts = new double[64];
     private double[] _ux = new double[32], _uy = new double[32], _len = new double[32];
     private double[] _rev = new double[64];
     private double[] _run = new double[64];
+    private double[] _swPos = new double[64], _swTurn = new double[64];
 
     // Counting mode: the same walk, but only the outline's size and its overlap flag are kept (no verbs or coordinates).
     private bool _countOnly;
@@ -121,7 +132,9 @@ internal sealed class StrokeBuilder : IDashSink
         // A union of up to a few thousand contours is cheap and exact. Beyond that its cost grows with the number of crossings, which
         // for a long path that keeps doubling back is many times the number of contours (a plotted line drawn as a fine staircase
         // has hundreds of thousands), so the outline is left as it is, flagged to take its coverage from the union at pixel level.
-        return culled || b._vn > mergeVerbs ? new Path(outline.Verbs, outline.Coords, unionCoverage: true) : outline.Resolve(IntersectionRule.NonZero, (float)tolerance);
+        // A sweep outline is never merged: its rectangles run through each other and share edges and vertices all along, which a
+        // geometric union cannot settle, while the per-pixel union takes it as it is.
+        return culled || b._sweep || b._vn > mergeVerbs ? new Path(outline.Verbs, outline.Coords, unionCoverage: true) : outline.Resolve(IntersectionRule.NonZero, (float)tolerance);
     }
 
     private const int MinCullPoints = 512;
@@ -313,8 +326,14 @@ internal sealed class StrokeBuilder : IDashSink
         }
 
         int m = closed ? n : n - 1;
-        EnsureDirs(m);
+        EnsureDirs(m + 2);
         Directions(p, n, m);
+        if (NeedsSweep(n, m, closed))
+        {
+            Sweep(p, n, m, closed);
+            return;
+        }
+
         _pendingMove = true;
         Side(p, n, closed, hairpinOuter: true);
         if (closed)
@@ -335,6 +354,165 @@ internal sealed class StrokeBuilder : IDashSink
         Directions(r, n, m);
         Side(r, n, false, hairpinOuter: false);
         Cap(r[2 * (n - 1)], r[(2 * (n - 1)) + 1], _ux[m - 1], _uy[m - 1]);
+        Close();
+    }
+
+    // Whether the stroke is wider than a curve is round: the half-width exceeds the radius of curvature over a run of corners. The
+    // inner offset edge then runs backwards over a stretch of the path, and a single outline with the stroke on one side stops being
+    // a union of what the segments sweep (holes where the reversed loops cancel the body). A curve flattened into short segments
+    // has a large 2t against a segment length at every vertex without being a problem, so the test is on the turning angle
+    // accumulated over a stretch of path 2r long: it exceeds 2 radians exactly where the radius of curvature is below r. Turns are
+    // signed, so a zigzag cancels; turns of more than one radian are corners, not parts of a curve, and keep the single outline
+    // (they are cut at the intersection of the offset edges or pass through the vertex, as for any polyline).
+    private bool NeedsSweep(int n, int m, bool closed)
+    {
+        if (m > MaxSweepSegments)
+        {
+            return false;
+        }
+
+        int count = closed ? 2 * n : n;
+        double[] pos = Grow(ref _swPos, count), turn = Grow(ref _swTurn, count);
+        double perimeter = 0;
+        for (int i = 0; i < m; i++)
+        {
+            perimeter += _len[i];
+        }
+
+        double at = 0;
+        for (int u = 0; u < count; u++)
+        {
+            int v = u % n;
+            if (u > 0 && v == 0)
+            {
+                at = perimeter;
+            }
+
+            pos[u] = at;
+            double t = 0;
+            if (closed || (v > 0 && v < n - 1))
+            {
+                int a = (v + m - 1) % m, b = v % m;
+                double cross = (_ux[a] * _uy[b]) - (_uy[a] * _ux[b]);
+                double dot = (_ux[a] * _ux[b]) + (_uy[a] * _uy[b]);
+                if (dot > SmoothCos)
+                {
+                    t = cross * (1 + (cross * cross / 6));
+                }
+            }
+
+            turn[u] = t;
+            if (v < m)
+            {
+                at += _len[v];
+            }
+        }
+
+        double reach = Math.Min(2 * _r, perimeter);
+        int hi = -1;
+        double sum = 0;
+        int starts = closed ? n : count;
+        for (int lo = 0; lo < starts; lo++)
+        {
+            while (hi + 1 < count && pos[hi + 1] <= pos[lo] + reach && (!closed || hi + 1 < lo + n))
+            {
+                hi++;
+                sum += turn[hi];
+            }
+
+            if (Math.Abs(sum) > SweepTurn)
+            {
+                return true;
+            }
+
+            if (hi >= lo)
+            {
+                sum -= turn[lo];
+            }
+            else
+            {
+                hi = lo;
+                sum = 0;
+            }
+        }
+
+        return false;
+    }
+
+    // The stroke as the union of what its parts sweep, each part its own closed contour with the same orientation (the
+    // non-zero rule, or the union the outline is flagged for, then counts every overlap once): a rectangle per segment, the outer
+    // wedge of every corner (with the join style) and the cap shapes. Nothing depends on how the inner offset edges cross.
+    private void Sweep(double[] p, int n, int m, bool closed)
+    {
+        _overlaps = true;
+        _sweep = true;
+        for (int i = 0; i < m; i++)
+        {
+            int j = (i + 1) % n;
+            double nx = -_uy[i] * _r, ny = _ux[i] * _r;
+            _pendingMove = true;
+            To(p[2 * i] + nx, p[(2 * i) + 1] + ny);
+            To(p[2 * j] + nx, p[(2 * j) + 1] + ny);
+            To(p[2 * j] - nx, p[(2 * j) + 1] - ny);
+            To(p[2 * i] - nx, p[(2 * i) + 1] - ny);
+            Close();
+        }
+
+        int first = closed ? 0 : 1, last = closed ? n : n - 1;
+        for (int i = first; i < last; i++)
+        {
+            Wedge(p[2 * i], p[(2 * i) + 1], (i + m - 1) % m, i % m, m);
+        }
+
+        if (!closed && _cap != StrokeCap.Butt)
+        {
+            CapShape(p[2 * (n - 1)], p[(2 * (n - 1)) + 1], _ux[m - 1], _uy[m - 1]);
+            CapShape(p[0], p[1], -_ux[0], -_uy[0]);
+        }
+    }
+
+    // The outer side of the corner at (vx, vy) as a closed polygon. Directions at index m and m + 1 are scratch.
+    private void Wedge(double vx, double vy, int a, int b, int scratch)
+    {
+        double cross = (_ux[a] * _uy[b]) - (_uy[a] * _ux[b]);
+        double dot = (_ux[a] * _ux[b]) + (_uy[a] * _uy[b]);
+        if (Math.Abs(cross) < Eps && dot > 0)
+        {
+            return;
+        }
+
+        if (cross > 0)
+        {
+            // The outer side is on the right: walk the corner backwards, where it is on the left.
+            _ux[scratch] = -_ux[b];
+            _uy[scratch] = -_uy[b];
+            _ux[scratch + 1] = -_ux[a];
+            _uy[scratch + 1] = -_uy[a];
+            a = scratch;
+            b = scratch + 1;
+        }
+
+        // The polygon is the vertex, both offset points and whatever the join adds between them.
+        double n1x = -_uy[a] * _r, n1y = _ux[a] * _r, n2x = -_uy[b] * _r, n2y = _ux[b] * _r;
+        _pendingMove = true;
+        To(vx, vy);
+        To(vx + n1x, vy + n1y);
+        Join(vx, vy, a, b, hairpinOuter: true);
+        To(vx + n2x, vy + n2y);
+        Close();
+    }
+
+    private void CapShape(double ex, double ey, double dx, double dy)
+    {
+        double lx = -dy * _r, ly = dx * _r;
+        _pendingMove = true;
+        To(ex + lx, ey + ly);
+        Cap(ex, ey, dx, dy);
+        if (_cap == StrokeCap.Square)
+        {
+            To(ex - lx, ey - ly);
+        }
+
         Close();
     }
 
