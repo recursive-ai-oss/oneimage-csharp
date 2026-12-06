@@ -146,6 +146,11 @@ internal sealed class FillNode : Node
             new("m32", (double)s.Transform.M32),
             new("path", DescribePath(path)),
         };
+        if (s.Arithmetic != SrcOverArithmetic.Rounded)
+        {
+            p.Add(new OpParameter("arithmetic", SrcOverArithmeticNames.Name(s.Arithmetic)));
+        }
+
         if (s.Clip != null)
         {
             p.Add(new OpParameter("clip", DescribePath(s.Clip)));

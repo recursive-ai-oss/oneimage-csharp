@@ -13,10 +13,16 @@ internal readonly record struct FillSettings(
     System.Numerics.Matrix3x2 Transform,
     float Tolerance,
     Path? Clip = null,
-    IntersectionRule ClipRule = IntersectionRule.NonZero)
+    IntersectionRule ClipRule = IntersectionRule.NonZero,
+    SrcOverArithmetic Arithmetic = SrcOverArithmetic.Rounded)
 {
-    public static FillSettings Check(bool antialias, IntersectionRule rule, float opacity, BlendMode blend, AlphaComposition composition, bool linear, System.Numerics.Matrix3x2? transform, PixelFormat format, Path? clip = null, IntersectionRule clipRule = IntersectionRule.NonZero)
+    public static FillSettings Check(bool antialias, IntersectionRule rule, float opacity, BlendMode blend, AlphaComposition composition, bool linear, System.Numerics.Matrix3x2? transform, PixelFormat format, Path? clip = null, IntersectionRule clipRule = IntersectionRule.NonZero, SrcOverArithmetic arithmetic = SrcOverArithmetic.Rounded)
     {
+        if (!SrcOverArithmeticNames.IsDefined(arithmetic))
+        {
+            throw new ArgumentOutOfRangeException(nameof(arithmetic));
+        }
+
         if (!(opacity >= 0f && opacity <= 1f))
         {
             throw new ArgumentOutOfRangeException(nameof(opacity), "Opacity must be between 0 and 1.");
@@ -58,7 +64,7 @@ internal readonly record struct FillSettings(
             throw new ImageOperationException($"Composition {composition} would make an image without alpha transparent; add an alpha channel first.");
         }
 
-        return new FillSettings(antialias, rule, opacity, blend, composition, linear, m, Path.DefaultTolerance, clip, clipRule);
+        return new FillSettings(antialias, rule, opacity, blend, composition, linear, m, Path.DefaultTolerance, clip, clipRule, arithmetic);
     }
 }
 
@@ -70,11 +76,15 @@ internal sealed class FillPlan
         None,
         Rgba8,
         Rgb8,
+        Rgba8Shift,
+        Rgb8Shift,
+        Rgba8PremultipliedShift,
     }
 
     private readonly Fast _fast;
     private readonly bool _opaqueReplace; // normal source-over at full opacity: an opaque brush pixel on a covered pixel is the result
     private readonly byte _cr, _cg, _cb;
+    private readonly float _alpha255; // the color's alpha times opacity, 0..255, for the shift arithmetic
     private readonly float _fr, _fg, _fb, _alpha; // color in 0..255 and its alpha times opacity
 
     private readonly bool _lin8; // 8-bit sRGB storage blended in linear light, one run of covered pixels at a time
@@ -107,7 +117,19 @@ internal sealed class FillPlan
         SolidWork = solidWork;
         float alpha = solidWork[ch - 1] * s.Opacity;
         bool normalOver = s.Blend == BlendMode.Normal && s.Composition == AlphaComposition.SrcOver;
-        if (normalOver && !s.Linear && format == PixelFormat.Rgba8)
+        if (normalOver && !s.Linear && s.Arithmetic == SrcOverArithmetic.Shift && format == PixelFormat.Rgba8)
+        {
+            _fast = Fast.Rgba8Shift;
+        }
+        else if (normalOver && !s.Linear && s.Arithmetic == SrcOverArithmetic.Shift && format == PixelFormat.Rgb8)
+        {
+            _fast = Fast.Rgb8Shift;
+        }
+        else if (normalOver && !s.Linear && s.Arithmetic == SrcOverArithmetic.Shift && format == PixelFormat.Rgba8Premultiplied)
+        {
+            _fast = Fast.Rgba8PremultipliedShift;
+        }
+        else if (normalOver && !s.Linear && format == PixelFormat.Rgba8)
         {
             _fast = Fast.Rgba8;
         }
@@ -123,6 +145,7 @@ internal sealed class FillPlan
         _fg = color.G;
         _fb = color.B;
         _alpha = color.A / 255f * s.Opacity;
+        _alpha255 = color.A * s.Opacity;
 
         // A fully covered pixel's result does not depend on the backdrop for these combinations, so it can be written directly.
         float[]? full = null;
@@ -241,6 +264,11 @@ internal sealed class FillPlan
                 case Fast.Rgb8:
                     PaintRgb8(row, cov, a, b);
                     break;
+                case Fast.Rgba8Shift:
+                case Fast.Rgb8Shift:
+                case Fast.Rgba8PremultipliedShift:
+                    PaintShift(row, cov, a, b);
+                    break;
                 default:
                     PaintGeneral(row, cov, a, b, originX, originY + r, s);
                     break;
@@ -297,6 +325,41 @@ internal sealed class FillPlan
             p[1] = (byte)(p[1] + ((_fg - p[1]) * k) + 0.5f);
             p[2] = (byte)(p[2] + ((_fb - p[2]) * k) + 0.5f);
             p[3] = (byte)(oa + 0.5f);
+        }
+    }
+
+    // Normal source-over in the shift arithmetic (see SrcOverArithmetic.Shift): the source alpha is the coverage times the color's alpha times opacity,
+    // rounded to 8 bits, and the pixel then follows the integer formula, so a fully covered pixel is exactly what the formula gives.
+    private void PaintShift(Span<byte> row, ReadOnlySpan<float> cov, int a, int b)
+    {
+        int bpp = _fast == Fast.Rgb8Shift ? 3 : 4;
+        for (int x = a; x < b; x++)
+        {
+            float c = cov[x];
+            if (c <= 0f)
+            {
+                continue;
+            }
+
+            int sa = Math.Min(255, (int)((c * _alpha255) + 0.5f));
+            if (sa <= 0)
+            {
+                continue;
+            }
+
+            Span<byte> p = row.Slice(x * bpp, bpp);
+            switch (_fast)
+            {
+                case Fast.Rgba8Shift:
+                    ShiftOverKernel.StraightPixel(p, ShiftOverKernel.Div255(_cr * sa), ShiftOverKernel.Div255(_cg * sa), ShiftOverKernel.Div255(_cb * sa), sa, p);
+                    break;
+                case Fast.Rgb8Shift:
+                    ShiftOverKernel.OpaquePixel(p, ShiftOverKernel.Div255(_cr * sa), ShiftOverKernel.Div255(_cg * sa), ShiftOverKernel.Div255(_cb * sa), sa, p);
+                    break;
+                default:
+                    ShiftOverKernel.PremultipliedPixel(p, ShiftOverKernel.Div255(_cr * sa), ShiftOverKernel.Div255(_cg * sa), ShiftOverKernel.Div255(_cb * sa), sa, p);
+                    break;
+            }
         }
     }
 

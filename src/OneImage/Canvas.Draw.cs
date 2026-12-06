@@ -78,8 +78,34 @@ public sealed partial class Canvas
 
     private static Path Rectangle(int width, int height) => Path.Rectangle(0, 0, width, height);
 
+    /// <summary>
+    /// Gets or sets the integer arithmetic of 8-bit Normal source-over for every fill and stroke drawn on this canvas from now on (see <see cref="SrcOverArithmetic"/>).
+    /// The default is <see cref="SrcOverArithmetic.Rounded"/>. Pixels already drawn do not change, and a snapshot keeps drawing as it was.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not a defined <see cref="OneImage.SrcOverArithmetic"/>.</exception>
+    public SrcOverArithmetic SrcOverArithmetic
+    {
+        get => _srcOverArithmetic;
+        set
+        {
+            if (!SrcOverArithmeticNames.IsDefined(value))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value));
+            }
+
+            _srcOverArithmetic = value;
+        }
+    }
+
+    private SrcOverArithmetic _srcOverArithmetic;
+
     private void FillCore(Brush brush, Path path, FillSettings s)
     {
+        if (_srcOverArithmetic != SrcOverArithmetic.Rounded)
+        {
+            s = s with { Arithmetic = _srcOverArithmetic };
+        }
+
         Raster raster = Raster.BuildScoped(path, s.Transform, Width, Height, s.Tolerance);
         Raster? clip = s.Clip == null ? null : Raster.BuildScoped(s.Clip, Matrix3x2.Identity, Width, Height, s.Tolerance);
         FillRasterized(brush, path, s, raster, clip);

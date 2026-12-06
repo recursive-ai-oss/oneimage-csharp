@@ -41,6 +41,8 @@ public sealed class DocumentSnapshot
 
     internal bool Linear { get; }
 
+    internal SrcOverArithmetic Arithmetic { get; init; }
+
     internal ImageMetadata Metadata { get; }
 
     internal SpillTileStore? Store { get; }

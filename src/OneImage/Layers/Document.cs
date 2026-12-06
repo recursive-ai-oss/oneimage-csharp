@@ -43,6 +43,12 @@ public sealed class DocumentOptions
     /// <summary>Gets whether layers blend in linear light instead of the stored (encoded) values. The default is <see langword="false"/>, which is what image editors do.</summary>
     public bool BlendInLinearLight { get; init; }
 
+    /// <summary>
+    /// Gets the integer arithmetic of 8-bit Normal source-over when layers composite. The default is <see cref="OneImage.SrcOverArithmetic.Rounded"/>;
+    /// <see cref="OneImage.SrcOverArithmetic.Shift"/> matches a browser's 8-bit canvas for straight or premultiplied RGBA documents and layers, and has no effect on other formats or with <see cref="BlendInLinearLight"/>.
+    /// </summary>
+    public SrcOverArithmetic SrcOverArithmetic { get; init; }
+
     /// <summary>Gets the spill settings, or null (the default) to keep every tile in memory.</summary>
     public SpillOptions? Spill { get; init; }
 
@@ -87,6 +93,7 @@ public sealed class Document : IDisposable
     private readonly ImageMetadata _metadata;
     private Rgba32 _background;
     private bool _linear;
+    private SrcOverArithmetic _arithmetic;
     private Tile? _backgroundTile;
     private long _revision;
     private bool _anyPending;
@@ -125,6 +132,7 @@ public sealed class Document : IDisposable
         _metadata = options.ColorProfile == null ? ImageMetadata.Empty : ImageMetadata.Empty.WithIccProfile(profile.IccBytes);
         _background = options.Background;
         _linear = options.BlendInLinearLight;
+        _arithmetic = options.SrcOverArithmetic;
         if (options.Spill is { } spill)
         {
             _store = new SpillTileStore(spill.BudgetBytes, spill.Directory, spill.MaxFileBytes);
@@ -180,6 +188,26 @@ public sealed class Document : IDisposable
             if (_linear != value)
             {
                 _linear = value;
+                Invalidate(Bounds);
+            }
+        }
+    }
+
+    /// <summary>Gets or sets the integer arithmetic of 8-bit Normal source-over when layers composite (see <see cref="DocumentOptions.SrcOverArithmetic"/>). Changing it redraws everything.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not a defined <see cref="OneImage.SrcOverArithmetic"/>.</exception>
+    public SrcOverArithmetic SrcOverArithmetic
+    {
+        get => _arithmetic;
+        set
+        {
+            if (!SrcOverArithmeticNames.IsDefined(value))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value));
+            }
+
+            if (_arithmetic != value)
+            {
+                _arithmetic = value;
                 Invalidate(Bounds);
             }
         }
@@ -331,7 +359,7 @@ public sealed class Document : IDisposable
         }
 
         _backgroundTile ??= MakeBackground();
-        return new DocumentSnapshot(this, top, _revision, _cache, _backgroundTile, _linear, _metadata, _store);
+        return new DocumentSnapshot(this, top, _revision, _cache, _backgroundTile, _linear, _metadata, _store) { Arithmetic = _arithmetic };
     }
 
     /// <summary>Renders the current state: <c>Snapshot().Render()</c>.</summary>
@@ -351,6 +379,11 @@ public sealed class Document : IDisposable
             new("background", "#" + _background.R.ToString("x2", CultureInfo.InvariantCulture) + _background.G.ToString("x2", CultureInfo.InvariantCulture) + _background.B.ToString("x2", CultureInfo.InvariantCulture) + _background.A.ToString("x2", CultureInfo.InvariantCulture)),
             new("blend-in-linear-light", _linear),
         };
+        if (_arithmetic != SrcOverArithmetic.Rounded)
+        {
+            p.Add(new("src-over-arithmetic", SrcOverArithmeticNames.Name(_arithmetic)));
+        }
+
         return new LayerDescription("document", p, Root.DescribeChildren());
     }
 

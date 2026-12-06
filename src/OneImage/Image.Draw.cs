@@ -75,6 +75,54 @@ public sealed partial class Image
         return FillCore(brush, path, FillSettings.Check(antialias, rule, opacity, blend, composition, linear, transform, Format, clip, clipRule));
     }
 
+    /// <summary>
+    /// As <see cref="Fill(Brush, Path, bool, IntersectionRule, float, BlendMode, AlphaComposition, bool, Matrix3x2?, Path, IntersectionRule)"/>, choosing the arithmetic of 8-bit Normal source-over.
+    /// With <see cref="SrcOverArithmetic.Shift"/>, a solid color drawn onto 8-bit RGB, straight RGBA or premultiplied RGBA (encoded space, Normal, SrcOver) takes its source alpha
+    /// <c>sa = round(coverage · alpha · opacity)</c> and gives <c>round(c·sa/255) + ((dst·(256 − sa)) &gt;&gt; 8)</c> per premultiplied channel (see <see cref="SrcOverArithmetic"/>); other brushes, formats and modes keep the default arithmetic.
+    /// </summary>
+    /// <param name="brush">What to paint with.</param>
+    /// <param name="path">The outline.</param>
+    /// <param name="arithmetic">The source-over arithmetic. <see cref="SrcOverArithmetic.Rounded"/> is identical to the overload without it.</param>
+    /// <param name="antialias">Smooth edges. The default is <see langword="true"/>.</param>
+    /// <param name="rule">Inside rule for overlapping parts. The default is <see cref="IntersectionRule.NonZero"/>.</param>
+    /// <param name="opacity">Multiplier for the brush alpha, 0 to 1. The default is 1.</param>
+    /// <param name="blend">Blend mode. The default is <see cref="BlendMode.Normal"/>.</param>
+    /// <param name="composition">Porter-Duff operator. The default is <see cref="AlphaComposition.SrcOver"/>.</param>
+    /// <param name="linear">Blend in linear light (the default arithmetic is used then). The default is <see langword="false"/>.</param>
+    /// <param name="transform">Applied to the path before filling. The default is none.</param>
+    /// <param name="clip">Limits the drawing to the inside of this path. The default is no clip.</param>
+    /// <param name="clipRule">Inside rule for the clip path. The default is <see cref="IntersectionRule.NonZero"/>.</param>
+    /// <returns>The image with the shape painted.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="brush"/> or <paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An argument is out of range or an enum is undefined.</exception>
+    /// <exception cref="ImageOperationException">The image is CMYK or Lab, or the composition would make an image without alpha transparent.</exception>
+    public Image Fill(Brush brush, Path path, SrcOverArithmetic arithmetic, bool antialias = true, IntersectionRule rule = IntersectionRule.NonZero, float opacity = 1f, BlendMode blend = BlendMode.Normal, AlphaComposition composition = AlphaComposition.SrcOver, bool linear = false, Matrix3x2? transform = null, Path? clip = null, IntersectionRule clipRule = IntersectionRule.NonZero)
+    {
+        ArgumentNullException.ThrowIfNull(brush);
+        ArgumentNullException.ThrowIfNull(path);
+        return FillCore(brush, path, FillSettings.Check(antialias, rule, opacity, blend, composition, linear, transform, Format, clip, clipRule, arithmetic));
+    }
+
+    /// <summary>As <see cref="Fill(Brush, Path, SrcOverArithmetic, bool, IntersectionRule, float, BlendMode, AlphaComposition, bool, Matrix3x2?, Path, IntersectionRule)"/> with one color.</summary>
+    /// <param name="color">The color, straight alpha, in the image's color space.</param>
+    /// <param name="path">The outline.</param>
+    /// <param name="arithmetic">The source-over arithmetic.</param>
+    /// <param name="antialias">Smooth edges. The default is <see langword="true"/>.</param>
+    /// <param name="rule">Inside rule for overlapping parts. The default is <see cref="IntersectionRule.NonZero"/>.</param>
+    /// <param name="opacity">Multiplier for the color's alpha, 0 to 1. The default is 1.</param>
+    /// <param name="blend">Blend mode. The default is <see cref="BlendMode.Normal"/>.</param>
+    /// <param name="composition">Porter-Duff operator. The default is <see cref="AlphaComposition.SrcOver"/>.</param>
+    /// <param name="linear">Blend in linear light. The default is <see langword="false"/>.</param>
+    /// <param name="transform">Applied to the path before filling. The default is none.</param>
+    /// <param name="clip">Limits the drawing to the inside of this path. The default is no clip.</param>
+    /// <param name="clipRule">Inside rule for the clip path. The default is <see cref="IntersectionRule.NonZero"/>.</param>
+    /// <returns>The image with the shape painted.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An argument is out of range.</exception>
+    /// <exception cref="ImageOperationException">The image is CMYK or Lab, or the composition would make an image without alpha transparent.</exception>
+    public Image Fill(Rgba32 color, Path path, SrcOverArithmetic arithmetic, bool antialias = true, IntersectionRule rule = IntersectionRule.NonZero, float opacity = 1f, BlendMode blend = BlendMode.Normal, AlphaComposition composition = AlphaComposition.SrcOver, bool linear = false, Matrix3x2? transform = null, Path? clip = null, IntersectionRule clipRule = IntersectionRule.NonZero) =>
+        Fill(Brush.Solid(color), path, arithmetic, antialias, rule, opacity, blend, composition, linear, transform, clip, clipRule);
+
     /// <summary>Fills <paramref name="path"/> with one color; see <see cref="Fill(Brush, Path, bool, IntersectionRule, float, BlendMode, AlphaComposition, bool, Matrix3x2?, Path, IntersectionRule)"/> for every detail.</summary>
     /// <param name="color">The color, straight alpha, in the image's color space.</param>
     /// <param name="path">The outline.</param>

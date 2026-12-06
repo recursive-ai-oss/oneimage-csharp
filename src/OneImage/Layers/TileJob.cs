@@ -600,7 +600,7 @@ internal sealed partial class TileJob
             return OverLinear(back, overlay, x, y, opacity, blend, composition);
         }
 
-        Tile result = TileCompositor.Over(back, _rect.Width, _rect.Height, _format, overlay, x - _rect.X, y - _rect.Y, opacity, blend, composition, Exclusive(back), _context);
+        Tile result = TileCompositor.Over(back, _rect.Width, _rect.Height, _format, overlay, x - _rect.X, y - _rect.Y, opacity, blend, composition, Exclusive(back), _context, _doc.Arithmetic);
         return Claim(result, back);
     }
 
@@ -613,7 +613,7 @@ internal sealed partial class TileJob
                 return OverLinear(back, new HeldTileNode(overlay, _rect, _format), _rect.X, _rect.Y, opacity, blend, composition);
             }
 
-            Tile result = TileCompositor.OverTile(back, _rect.Width, _rect.Height, _format, overlay, _format, opacity, blend, composition, Exclusive(back));
+            Tile result = TileCompositor.OverTile(back, _rect.Width, _rect.Height, _format, overlay, _format, opacity, blend, composition, Exclusive(back), _doc.Arithmetic);
             return Claim(result, back);
         }
         finally

@@ -96,9 +96,36 @@ public sealed partial class Image
     /// <exception cref="ArgumentNullException"><paramref name="overlay"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="opacity"/> is outside 0..1 (or NaN), an offset is beyond ±2²⁸, or <paramref name="blend"/> or <paramref name="alpha"/> is not a defined value.</exception>
     /// <exception cref="ImageOperationException">The base or overlay is CMYK or Lab, a profile conversion is not possible, or <paramref name="alpha"/> would make a base without alpha transparent.</exception>
-    public Image Composite(Image overlay, int x = 0, int y = 0, float opacity = 1f, bool linear = false, BlendMode blend = BlendMode.Normal, AlphaComposition alpha = AlphaComposition.SrcOver)
+    public Image Composite(Image overlay, int x = 0, int y = 0, float opacity = 1f, bool linear = false, BlendMode blend = BlendMode.Normal, AlphaComposition alpha = AlphaComposition.SrcOver) =>
+        Composite(overlay, SrcOverArithmetic.Rounded, x, y, opacity, linear, blend, alpha);
+
+    /// <summary>
+    /// As <see cref="Composite(Image, int, int, float, bool, BlendMode, AlphaComposition)"/>, choosing the integer arithmetic of 8-bit Normal source-over.
+    /// With <see cref="SrcOverArithmetic.Shift"/> straight RGBA over straight RGBA, straight RGBA over RGB and premultiplied RGBA over premultiplied RGBA
+    /// compute <c>out = round(c·sa/255) + ((dst·(256 − sa)) &gt;&gt; 8)</c> on premultiplied integers, which reproduces a browser's 8-bit canvas output bit for bit;
+    /// every other format pair, blend mode, operator and <paramref name="linear"/> blending keep the default arithmetic.
+    /// See <see cref="SrcOverArithmetic"/> for the exact rules.
+    /// </summary>
+    /// <param name="overlay">The image to lay on top.</param>
+    /// <param name="arithmetic">The arithmetic of 8-bit source-over. <see cref="SrcOverArithmetic.Rounded"/> gives the same result as the overload without this parameter.</param>
+    /// <param name="x">Horizontal position of the overlay's left edge in the base; may be negative.</param>
+    /// <param name="y">Vertical position of the overlay's top edge in the base; may be negative.</param>
+    /// <param name="opacity">Extra opacity multiplier, 0 to 1. The default is 1.</param>
+    /// <param name="linear">Blend in linear light instead of the encoded space. The default is <see langword="false"/>.</param>
+    /// <param name="blend">How the overlay's colors combine with the base's. The default is <see cref="BlendMode.Normal"/>.</param>
+    /// <param name="alpha">The Porter-Duff operator for the coverage. The default is <see cref="AlphaComposition.SrcOver"/>.</param>
+    /// <returns>The composited image.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="overlay"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="arithmetic"/> is not a defined value, or an argument of the other overload is out of range.</exception>
+    /// <exception cref="ImageOperationException">As for the other overload.</exception>
+    public Image Composite(Image overlay, SrcOverArithmetic arithmetic, int x = 0, int y = 0, float opacity = 1f, bool linear = false, BlendMode blend = BlendMode.Normal, AlphaComposition alpha = AlphaComposition.SrcOver)
     {
         ArgumentNullException.ThrowIfNull(overlay);
+        if (!SrcOverArithmeticNames.IsDefined(arithmetic))
+        {
+            throw new ArgumentOutOfRangeException(nameof(arithmetic));
+        }
+
         if (!(opacity >= 0f && opacity <= 1f))
         {
             throw new ArgumentOutOfRangeException(nameof(opacity), "Opacity must be between 0 and 1.");
@@ -153,7 +180,7 @@ public sealed partial class Image
         var delays = new TimeSpan[nodes.Length];
         for (int i = 0; i < nodes.Length; i++)
         {
-            nodes[i] = new CompositeNode(b._frames[i].Node, overlayNode, x, y, opacity, blend, alpha);
+            nodes[i] = new CompositeNode(b._frames[i].Node, overlayNode, x, y, opacity, blend, alpha, linear ? SrcOverArithmetic.Rounded : arithmetic);
             delays[i] = b._frames[i].Delay;
         }
 

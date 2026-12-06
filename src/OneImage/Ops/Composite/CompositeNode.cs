@@ -16,24 +16,19 @@ internal sealed class CompositeNode : Node
     private readonly float _opacity;
     private readonly BlendMode _blend;
     private readonly AlphaComposition _composition;
+    private readonly SrcOverArithmetic _arithmetic;
 
     /// <summary>Gets a value indicating whether this node is a throwaway used for one tile (by the layer renderer): its tile skips the shared cache.</summary>
     public bool Ephemeral { get; init; }
 
     public override bool Cacheable => !Ephemeral;
 
-    public CompositeNode(Node baseNode, Node overlay, int x, int y, float opacity, BlendMode blend = BlendMode.Normal, AlphaComposition composition = AlphaComposition.SrcOver)
+    public CompositeNode(Node baseNode, Node overlay, int x, int y, float opacity, BlendMode blend = BlendMode.Normal, AlphaComposition composition = AlphaComposition.SrcOver, SrcOverArithmetic arithmetic = SrcOverArithmetic.Rounded)
         : base(
             baseNode.Width,
             baseNode.Height,
             baseNode.Format,
-            new OpDescriptor(
-                "composite",
-                new OpParameter("mode", BlendNames.Name(blend) ?? "normal"),
-                new OpParameter("alpha", BlendNames.Name(composition)),
-                new OpParameter("x", (long)x),
-                new OpParameter("y", (long)y),
-                new OpParameter("opacity", (double)opacity)),
+            Describe(blend, composition, x, y, opacity, arithmetic),
             baseNode,
             overlay)
     {
@@ -47,6 +42,26 @@ internal sealed class CompositeNode : Node
         _opacity = opacity;
         _blend = blend;
         _composition = composition;
+        _arithmetic = arithmetic;
+    }
+
+    // The arithmetic is listed only when it is not the default, so the descriptors of existing graphs are unchanged.
+    private static OpDescriptor Describe(BlendMode blend, AlphaComposition composition, int x, int y, float opacity, SrcOverArithmetic arithmetic)
+    {
+        var p = new List<OpParameter>
+        {
+            new("mode", BlendNames.Name(blend) ?? "normal"),
+            new("alpha", BlendNames.Name(composition)),
+            new("x", (long)x),
+            new("y", (long)y),
+            new("opacity", (double)opacity),
+        };
+        if (arithmetic != SrcOverArithmetic.Rounded)
+        {
+            p.Add(new("arithmetic", SrcOverArithmeticNames.Name(arithmetic)));
+        }
+
+        return new OpDescriptor("composite", p.ToArray());
     }
 
     /// <summary>The part of the overlay (in overlay coordinates) that lands on <paramref name="output"/>; empty when none does.</summary>
@@ -67,7 +82,7 @@ internal sealed class CompositeNode : Node
     {
         ImageRect o = TileRect(tx, ty);
         Tile back = Inputs[0].GetTile(tx, ty, context);
-        return TileCompositor.Over(back, o.Width, o.Height, Format, Inputs[1], _x - o.X, _y - o.Y, _opacity, _blend, _composition, inPlace: false, context);
+        return TileCompositor.Over(back, o.Width, o.Height, Format, Inputs[1], _x - o.X, _y - o.Y, _opacity, _blend, _composition, inPlace: false, context, _arithmetic);
     }
 }
 
@@ -83,7 +98,7 @@ internal static class TileCompositor
     /// (<paramref name="ox"/>, <paramref name="oy"/>) in tile coordinates. Consumes <paramref name="back"/> and returns the result, which is <paramref name="back"/> itself
     /// when nothing changes or when <paramref name="inPlace"/> says the caller owns it exclusively.
     /// </summary>
-    public static Tile Over(Tile back, int width, int height, PixelFormat baseFormat, Node overlay, int ox, int oy, float opacity, BlendMode blend, AlphaComposition composition, bool inPlace, RenderContext context)
+    public static Tile Over(Tile back, int width, int height, PixelFormat baseFormat, Node overlay, int ox, int oy, float opacity, BlendMode blend, AlphaComposition composition, bool inPlace, RenderContext context, SrcOverArithmetic arithmetic = SrcOverArithmetic.Rounded)
     {
         ImageRect need = Need(width, height, overlay.Width, overlay.Height, ox, oy, opacity, composition);
         if (need.IsEmpty)
@@ -121,7 +136,7 @@ internal static class TileCompositor
                         int y0 = Math.Max(need.Y, tileY);
                         int x1 = Math.Min(need.Right, tileX + Tile.Size);
                         int y1 = Math.Min(need.Bottom, tileY + Tile.Size);
-                        Piece(result, back.Span, ot.Span, baseFormat, of, x0 - tileX, y0 - tileY, x1 - x0, y1 - y0, x0 + ox, y0 + oy, opacity, blend, composition, ref scratch);
+                        Piece(result, back.Span, ot.Span, baseFormat, of, x0 - tileX, y0 - tileY, x1 - x0, y1 - y0, x0 + ox, y0 + oy, opacity, blend, composition, ref scratch, arithmetic);
                     }
                     finally
                     {
@@ -156,8 +171,8 @@ internal static class TileCompositor
         return result;
     }
 
-    /// <summary>As <see cref="Over(Tile, int, int, PixelFormat, Node, int, int, float, BlendMode, AlphaComposition, bool, RenderContext)"/> for an overlay that is one finished tile of the same size at the tile's origin. Borrows <paramref name="overlay"/>.</summary>
-    public static Tile OverTile(Tile back, int width, int height, PixelFormat baseFormat, Tile overlay, PixelFormat overlayFormat, float opacity, BlendMode blend, AlphaComposition composition, bool inPlace)
+    /// <summary>As <see cref="Over(Tile, int, int, PixelFormat, Node, int, int, float, BlendMode, AlphaComposition, bool, RenderContext, SrcOverArithmetic)"/> for an overlay that is one finished tile of the same size at the tile's origin. Borrows <paramref name="overlay"/>.</summary>
+    public static Tile OverTile(Tile back, int width, int height, PixelFormat baseFormat, Tile overlay, PixelFormat overlayFormat, float opacity, BlendMode blend, AlphaComposition composition, bool inPlace, SrcOverArithmetic arithmetic = SrcOverArithmetic.Rounded)
     {
         if (opacity <= 0f && BlendNames.EmptyOverlayKeepsBackdrop(composition))
         {
@@ -175,7 +190,7 @@ internal static class TileCompositor
             }
 
             using SpillEpochs.Scope read = overlay.EnterRead();
-            Piece(result, back.Span, overlay.Span, baseFormat, overlayFormat, 0, 0, width, height, 0, 0, opacity, blend, composition, ref scratch);
+            Piece(result, back.Span, overlay.Span, baseFormat, overlayFormat, 0, 0, width, height, 0, 0, opacity, blend, composition, ref scratch, arithmetic);
         }
         catch
         {
@@ -222,14 +237,56 @@ internal static class TileCompositor
     private static bool InPlaceSafe(PixelFormat baseFormat, PixelFormat overlayFormat, BlendMode blend, AlphaComposition composition) =>
         !(baseFormat == PixelFormat.Rgb8 && overlayFormat == PixelFormat.Rgba8 && blend == BlendMode.Normal && composition == AlphaComposition.SrcOver);
 
+    // The shift arithmetic's three 8-bit layouts; false for any other pair, which then takes the default path.
+    private static bool PieceShift(Span<byte> dst, ReadOnlySpan<byte> backdrop, ReadOnlySpan<byte> source, PixelFormat bf, PixelFormat of, int sx, int sy, int w, int h, int dx, int dy, float opacity)
+    {
+        int kind = of == PixelFormat.Rgba8 && bf == PixelFormat.Rgba8 ? 0 : of == PixelFormat.Rgba8 && bf == PixelFormat.Rgb8 ? 1 : of == PixelFormat.Rgba8Premultiplied && bf == PixelFormat.Rgba8Premultiplied ? 2 : -1;
+        if (kind < 0)
+        {
+            return false;
+        }
+
+        int bbpp = bf.BytesPerPixel;
+        int obpp = of.BytesPerPixel;
+        int stride = Tile.Size * bbpp;
+        int ostride = Tile.Size * obpp;
+        uint fixedOpacity = CompositeKernel.OpacityFixed(opacity);
+        for (int r = 0; r < h; r++)
+        {
+            int at = ((dy + r) * stride) + (dx * bbpp);
+            ReadOnlySpan<byte> b = backdrop.Slice(at, w * bbpp);
+            ReadOnlySpan<byte> o = source.Slice(((sy + r) * ostride) + (sx * obpp), w * obpp);
+            Span<byte> d = dst.Slice(at, w * bbpp);
+            switch (kind)
+            {
+                case 0:
+                    ShiftOverKernel.Straight(b, o, d, w, fixedOpacity);
+                    break;
+                case 1:
+                    ShiftOverKernel.Opaque(b, o, d, w, fixedOpacity);
+                    break;
+                default:
+                    ShiftOverKernel.Premultiplied(b, o, d, w, fixedOpacity);
+                    break;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>Blends a rectangle of an overlay tile (tile-local origin <paramref name="sx"/>, <paramref name="sy"/>) onto the result tile at (<paramref name="dx"/>, <paramref name="dy"/>), row by row. The result already holds the backdrop; <paramref name="backdrop"/> is the backdrop tile itself (the same memory when blending in place).</summary>
-    private static void Piece(Tile result, ReadOnlySpan<byte> backdrop, ReadOnlySpan<byte> source, PixelFormat bf, PixelFormat of, int sx, int sy, int w, int h, int dx, int dy, float opacity, BlendMode blend, AlphaComposition composition, ref float[]? scratch)
+    private static void Piece(Tile result, ReadOnlySpan<byte> backdrop, ReadOnlySpan<byte> source, PixelFormat bf, PixelFormat of, int sx, int sy, int w, int h, int dx, int dy, float opacity, BlendMode blend, AlphaComposition composition, ref float[]? scratch, SrcOverArithmetic arithmetic)
     {
         int bbpp = bf.BytesPerPixel;
         int obpp = of.BytesPerPixel;
         int stride = Tile.Size * bbpp;
         int ostride = Tile.Size * obpp;
         Span<byte> dst = result.Span;
+        if (arithmetic == SrcOverArithmetic.Shift && blend == BlendMode.Normal && composition == AlphaComposition.SrcOver && PieceShift(dst, backdrop, source, bf, of, sx, sy, w, h, dx, dy, opacity))
+        {
+            return;
+        }
+
         if (bf == PixelFormat.Rgba8 && of == PixelFormat.Rgba8 && blend == BlendMode.Normal && composition == AlphaComposition.SrcOver)
         {
             for (int r = 0; r < h; r++)
