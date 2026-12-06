@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.11.6] - 2026-12-06
+
 ### Added
 
 - `SrcOverArithmetic` (`Rounded` by default, `Shift`): an opt-in integer form of 8-bit Normal source-over, `out = round(c*sa/255) + ((dst*(256-sa)) >> 8)` on premultiplied values, that matches a browser's 8-bit canvas bit for bit. Chosen per call (`Image.Composite(overlay, SrcOverArithmetic.Shift, ...)`, `Image.Fill(..., SrcOverArithmetic.Shift, ...)`), per `Canvas` (`Canvas.SrcOverArithmetic`, fills and strokes) or per `Document` (`DocumentOptions.SrcOverArithmetic`). The default output is unchanged. See "8-bit source-over arithmetic" in docs/drawing.md.
@@ -372,7 +374,8 @@ First release, published on NuGet as `RecursiveAI.OneImage` (namespace `OneImage
 - Depends only on the .NET base class library; NativeAOT- and trim-compatible.
 - Documentation: a guide, a migration guide from ImageSharp and System.Drawing, a comparison with other libraries, and a [performance page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.0.0/docs/performance.md) with the benchmark method and every loss.
 
-[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.5...HEAD
+[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.6...HEAD
+[1.11.6]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.5...v1.11.6
 [1.11.5]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.4...v1.11.5
 [1.11.5-preview.1]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.4...v1.11.5-preview.1
 [1.11.4]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.3...v1.11.4
