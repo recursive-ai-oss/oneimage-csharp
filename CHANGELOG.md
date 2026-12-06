@@ -4,6 +4,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.11.5] - 2026-12-06
+
+### Fixed
+
+- Filling the same path a whole number of pixels away gives the same pixels, bit for bit, shifted by that distance (first shipped in 1.11.5-preview.1, below).
+- A shape's pixels no longer depend on the other shapes in the same path. Flattened points were stored as floats relative to the path's corner, so their rounding changed with how far the path reached; a glyph drawn inside a whole line of text could come out one level different from the same glyph drawn alone. Flattened points are now rounded to a fixed 1/4096 px grid first (an edge moves by at most 1/8192 px). Antialiased edge pixels of text and curves can change by one level compared with 1.11.4.
+- GIF: a frame with neither a local nor a global color table now decodes instead of throwing, as in browsers: its transparent index and any pixel its data does not reach are transparent, every other index is opaque black.
+
+### Added
+
+- SVG: `display: contents` (CSS Display Level 3). On `g`, `a`, `switch`, `use`, a nested `svg`, `tspan` and `textPath` the element's own box is dropped and its children draw in its place, without its opacity, blending, filter, mask, clip, transform or layout attributes; on any other element it acts like `display: none`.
+
+### Performance
+
+- The tile rasterizer does less work per row (edges left of a tile, empty cell runs, carried row crossings); output is unchanged. Against 1.11.4 most drawing rows are flat or 5-12% faster. Two rows are slower: rendering the 3,000-shape SVG illustration benchmark takes 14.6 ms against 12.4 ms (+17%), and stroking 300 circles on an `Image` 6.5 ms against 6.1 ms (+5%). Allocation is unchanged.
+
 ## [1.11.5-preview.1] - 2026-12-05
 
 ### Fixed
@@ -344,7 +360,8 @@ First release, published on NuGet as `RecursiveAI.OneImage` (namespace `OneImage
 - Depends only on the .NET base class library; NativeAOT- and trim-compatible.
 - Documentation: a guide, a migration guide from ImageSharp and System.Drawing, a comparison with other libraries, and a [performance page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.0.0/docs/performance.md) with the benchmark method and every loss.
 
-[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.5-preview.1...HEAD
+[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.5...HEAD
+[1.11.5]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.4...v1.11.5
 [1.11.5-preview.1]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.4...v1.11.5-preview.1
 [1.11.4]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.3...v1.11.4
 [1.11.3]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.2...v1.11.3
