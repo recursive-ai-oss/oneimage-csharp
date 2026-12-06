@@ -28,8 +28,8 @@ internal sealed partial class SceneBuilder
 
     private readonly Dictionary<TSpan, SpanPaint> _spanPaints = [];
 
-    // Set only when text boxes are wanted (SvgTextBounds); rendering never fills it.
-    private Dictionary<SvgElement, TextBoxRecord>? _textBoxes;
+    // Set only when text boxes are wanted (SvgElementBounds); rendering never fills it.
+    private Dictionary<SvgElement, BoxRecord>? _boxes;
 
     private SpanPaint PaintOfSpan(TSpan sp, Frame f, Affine ctm, ref BBoxHolder? bbox)
     {
@@ -132,7 +132,7 @@ internal sealed partial class SceneBuilder
 
     // Records, for every text content element of one laid-out text, the union of its characters' cells (SVG 2 getBBox), in the text element's
     // user space and in the outermost viewport. The first instance of an element wins (a use can instantiate it several times).
-    private void RecordTextBoxes(TextModel m, List<Placed> placed, Affine ctm)
+    private void RecordTextBoxes(TextModel m, List<Placed> placed, Affine ctm, SvgElement textElement, Affine textRel, MeasureAcc? meas)
     {
         var boxes = new Dictionary<TSpan, (double X0, double Y0, double X1, double Y1)>();
         foreach (Placed p in placed)
@@ -151,22 +151,30 @@ internal sealed partial class SceneBuilder
 
         foreach (TSpan s in m.Spans)
         {
-            if (!boxes.TryGetValue(s, out var b) || !double.IsFinite(b.X0 + b.Y0 + b.X1 + b.Y1) || _textBoxes!.ContainsKey(s.El))
+            if (!boxes.TryGetValue(s, out var b) || !double.IsFinite(b.X0 + b.Y0 + b.X1 + b.Y1) || _boxes!.ContainsKey(s.El))
             {
                 continue;
             }
 
             (double vx0, double vy0, double vx1, double vy1) = ctm.TransformRect(b.X0, b.Y0, b.X1, b.Y1);
-            _textBoxes[s.El] = new TextBoxRecord(b.X0, b.Y0, b.X1 - b.X0, b.Y1 - b.Y0, vx0, vy0, vx1 - vx0, vy1 - vy0);
+            _boxes[s.El] = new BoxRecord(b.X0, b.Y0, b.X1 - b.X0, b.Y1 - b.Y0, vx0, vy0, vx1 - vx0, vy1 - vy0);
+            if (ReferenceEquals(s.El, textElement) && meas is not null)
+            {
+                // The text element is a leaf of its container: its box, through its own transform.
+                (double rx0, double ry0, double rx1, double ry1) = textRel.TransformRect(b.X0, b.Y0, b.X1, b.Y1);
+                meas.Add(rx0, ry0, rx1, ry1);
+            }
         }
     }
 
     private void EmitText(Stack<Frame> stack, Frame f, SvgElement e)
     {
-        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || (st.Opacity <= 0 && _textBoxes is null))
+        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || (st.Opacity <= 0 && _boxes is null))
         {
             return;
         }
+
+        Affine textRel = _rel;
 
         TextModel? m = Collect(e, st, f.Vp);
         if (m is null || m.Length == 0)
@@ -180,9 +188,9 @@ internal sealed partial class SceneBuilder
             return;
         }
 
-        if (_textBoxes is not null)
+        if (_boxes is not null)
         {
-            RecordTextBoxes(m, placed, ctm);
+            RecordTextBoxes(m, placed, ctm, e, textRel, MeasOf(f));
         }
 
         if (st.Opacity <= 0)

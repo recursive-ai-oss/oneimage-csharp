@@ -141,19 +141,22 @@ internal sealed partial class SceneBuilder
     /// <param name="imageLimits">The limits that bound the decoding of embedded raster images; the defaults when <see langword="null"/>.</param>
     /// <param name="languages">The languages <c>systemLanguage</c> is matched against; <c>en</c> when <see langword="null"/>.</param>
     /// <param name="fonts">The fonts text is drawn with; installed fonts only when <see langword="null"/>.</param>
-    /// <param name="measureText">Record the boxes of text content elements in <see cref="SvgScene.TextBoxes"/>.</param>
-    public static SvgScene Build(SvgDocument doc, SvgLimits limits, CancellationToken cancel, ImageLimits? imageLimits = null, IReadOnlyList<string>? languages = null, SvgFontOptions? fonts = null, bool measureText = false)
+    /// <param name="measureBoxes">Record the boxes of text content elements in <see cref="SvgScene.Boxes"/>.</param>
+    public static SvgScene Build(SvgDocument doc, SvgLimits limits, CancellationToken cancel, ImageLimits? imageLimits = null, IReadOnlyList<string>? languages = null, SvgFontOptions? fonts = null, bool measureBoxes = false)
     {
         var builder = new SceneBuilder(doc, limits, imageLimits ?? ImageLimits.Default, languages ?? DefaultLanguages, 0, new Budget { Paths = new PathData.PathBudget(limits.MaxPathSegments) }, new SvgFontSelector(fonts), cancel);
-        if (measureText)
+        if (measureBoxes)
         {
-            builder._textBoxes = [];
+            builder._boxes = [];
+            builder._frameMeas = [];
         }
 
         SvgScene scene = builder.BuildRoot();
-        scene.TextBoxes = builder._textBoxes;
+        scene.Boxes = builder._boxes;
         return scene;
     }
+
+    private Affine _rel = Affine.Identity;
 
     private SvgScene BuildRoot()
     {
@@ -220,8 +223,14 @@ internal sealed partial class SceneBuilder
             output = layer.Children;
         }
 
+        MeasureAcc? rootMeas = Measuring ? new MeasureAcc(root, null, Affine.Identity, ctm, Affine.Identity) : null;
         var stack = new Stack<Frame>();
         stack.Push(new Frame { Kids = root.Children, Style = st, Ctm = ctm, Vp = vp, Clip = rootClip, Out = output, Layer = layer, LayerParent = top, LayerDepth = layer is null ? 0 : 1, Deco = rootDeco });
+        if (rootMeas is not null)
+        {
+            _frameMeas![stack.Peek()] = (rootMeas, true);
+        }
+
         Run(stack);
 
         RNode[] nodes = [.. top];
@@ -271,8 +280,67 @@ internal sealed partial class SceneBuilder
         }
     }
 
+    private bool Measuring => _boxes is not null;
+
+    // While boxes are measured, the container each open frame reports to (and whether the frame closes it); kept off Frame, which
+    // a use fan-out allocates by the million.
+    private Dictionary<Frame, (MeasureAcc Acc, bool Owns)>? _frameMeas;
+
+    private MeasureAcc? MeasOf(Frame f) => _frameMeas is not null && _frameMeas.TryGetValue(f, out (MeasureAcc Acc, bool Owns) m) ? m.Acc : null;
+
+    // The accumulator of an element that contains others, when boxes are measured and the element is part of the document's own tree.
+    private MeasureAcc? Container(Frame f, SvgElement e, in SvgStyle st, Affine rel, Affine elCtm, Affine fold) =>
+        Measuring && MeasOf(f) is { } parent && !st.Contents ? new MeasureAcc(e, parent, rel, elCtm, fold) : null;
+
+    // Records the box of a container once its children have reported, and passes it to the container around it.
+    private void FinishMeasure(MeasureAcc a)
+    {
+        if (!a.Has)
+        {
+            return;
+        }
+
+        (double x0, double y0, double x1, double y1) = a.Fold.TransformRect(a.X0, a.Y0, a.X1, a.Y1);
+        Record(a.Element, a.ElCtm, x0, y0, x1, y1);
+        if (a.Parent is { } parent)
+        {
+            (double px0, double py0, double px1, double py1) = a.Rel.TransformRect(x0, y0, x1, y1);
+            parent.Add(px0, py0, px1, py1);
+        }
+    }
+
+    // A leaf's box, in its user space (rel maps that to its parent's, ctm to the viewport).
+    private void Report(Frame f, SvgElement e, Affine rel, Affine ctm, double x0, double y0, double x1, double y1)
+    {
+        if (MeasOf(f) is not { } meas)
+        {
+            return;
+        }
+
+        Record(e, ctm, x0, y0, x1, y1);
+        (double px0, double py0, double px1, double py1) = rel.TransformRect(x0, y0, x1, y1);
+        meas.Add(px0, py0, px1, py1);
+    }
+
+    // The first instance of an element wins, as for text.
+    private void Record(SvgElement e, Affine ctm, double x0, double y0, double x1, double y1)
+    {
+        if (!double.IsFinite(x0 + y0 + x1 + y1) || _boxes!.ContainsKey(e))
+        {
+            return;
+        }
+
+        (double vx0, double vy0, double vx1, double vy1) = ctm.TransformRect(x0, y0, x1, y1);
+        _boxes[e] = new BoxRecord(x0, y0, x1 - x0, y1 - y0, vx0, vy0, vx1 - vx0, vy1 - vy0);
+    }
+
     private void Close(Stack<Frame> stack, Frame f)
     {
+        if (_frameMeas is not null && _frameMeas.Remove(f, out (MeasureAcc Acc, bool Owns) measured) && measured.Owns)
+        {
+            FinishMeasure(measured.Acc);
+        }
+
         if (f.UseBox is { Needed: true } box)
         {
             Measure(f, box);
@@ -403,6 +471,7 @@ internal sealed partial class SceneBuilder
     {
         st = SvgStyle.Compute(e, parent, _rootFontSize);
         ctm = parentCtm;
+        _rel = Affine.Identity;
         if (!st.Displayed)
         {
             return false;
@@ -435,6 +504,7 @@ internal sealed partial class SceneBuilder
             }
 
             ctm = ctm.Multiply(t);
+            _rel = t;
         }
 
         // Numbers beyond what the drawing code takes (or that overflowed while composing) draw nothing.
@@ -442,7 +512,7 @@ internal sealed partial class SceneBuilder
             && Math.Abs(ctm.D) <= Coord.Limit && Math.Abs(ctm.E) <= Coord.Limit && Math.Abs(ctm.F) <= Coord.Limit;
     }
 
-    private static void Open(Stack<Frame> stack, Frame parent, IReadOnlyList<SvgElement> kids, in SvgStyle st, Affine ctm, Viewport vp, Path? clip, bool layered, SvgElement? useTarget = null, Length? useW = null, Length? useH = null, int useDepth = -1, int maxLayers = 0, ResolvedPaint? ctxFill = null, ResolvedPaint? ctxStroke = null, BBoxHolder? useBox = null, Deco? deco = null)
+    private void Open(Stack<Frame> stack, Frame parent, IReadOnlyList<SvgElement> kids, in SvgStyle st, Affine ctm, Viewport vp, Path? clip, bool layered, SvgElement? useTarget = null, Length? useW = null, Length? useH = null, int useDepth = -1, int maxLayers = 0, ResolvedPaint? ctxFill = null, ResolvedPaint? ctxStroke = null, BBoxHolder? useBox = null, Deco? deco = null, MeasureAcc? own = null)
     {
         List<RNode> output = parent.Out;
         RLayer? layer = null;
@@ -459,7 +529,7 @@ internal sealed partial class SceneBuilder
             depth++;
         }
 
-        stack.Push(new Frame
+        var frame = new Frame
         {
             Kids = kids,
             Style = st,
@@ -479,15 +549,22 @@ internal sealed partial class SceneBuilder
             CtxStroke = ctxStroke ?? parent.CtxStroke,
             UseBox = useBox,
             OutStart = layer is null ? parent.Out.Count : 0,
-        });
+        };
+        stack.Push(frame);
+        if (_frameMeas is not null && (own ?? MeasOf(parent)) is { } meas)
+        {
+            _frameMeas[frame] = (meas, own is not null);
+        }
     }
 
     private void PushGroup(Stack<Frame> stack, Frame f, SvgElement e)
     {
-        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || st.Opacity <= 0)
+        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || (st.Opacity <= 0 && !Measuring))
         {
             return;
         }
+
+        MeasureAcc? own = Container(f, e, st, _rel, ctm, Affine.Identity);
 
         Path? clip = f.Clip;
         Deco? deco = null;
@@ -496,7 +573,7 @@ internal sealed partial class SceneBuilder
             return;
         }
 
-        Open(stack, f, e.Children, st, ctm, f.Vp, clip, st.NeedsLayer || deco is not null, maxLayers: _limits.MaxLayerDepth, deco: deco);
+        Open(stack, f, e.Children, st, ctm, f.Vp, clip, st.NeedsLayer || deco is not null, maxLayers: _limits.MaxLayerDepth, deco: deco, own: own);
     }
 
     private void PushUse(Stack<Frame> stack, Frame f, SvgElement e)
@@ -518,11 +595,13 @@ internal sealed partial class SceneBuilder
             return;
         }
 
-        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || st.Opacity <= 0)
+        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || (st.Opacity <= 0 && !Measuring))
         {
             return;
         }
 
+        Affine useRel = _rel;
+        Affine useCtm = ctm;
         Path? useClip = f.Clip;
         Deco? useDeco = null;
         if (!st.Contents && !Decorate(e, ctm, f.Vp, f.UseDepth + 1, ref useClip, out useDeco))
@@ -540,10 +619,11 @@ internal sealed partial class SceneBuilder
 
         Length? uw = !st.Contents && Length.TryParse(e.Attr("width") ?? string.Empty, out Length lw) ? lw : null;
         Length? uh = !st.Contents && Length.TryParse(e.Attr("height") ?? string.Empty, out Length lh) ? lh : null;
+        MeasureAcc? useMeas = Container(f, e, st, useRel, useCtm, x != 0 || y != 0 ? Affine.Translate(x, y) : Affine.Identity);
         _active.Add(target);
         SetUseOf(target, e);
         (ResolvedPaint ctxFill, ResolvedPaint ctxStroke, BBoxHolder useBox) = ContextPaints(f, st, ctm);
-        Open(stack, f, [target], st, ctm, f.Vp, useClip, st.NeedsLayer || useDeco is not null, target, uw, uh, f.UseDepth + 1, _limits.MaxLayerDepth, ctxFill, ctxStroke, useBox, useDeco);
+        Open(stack, f, [target], st, ctm, f.Vp, useClip, st.NeedsLayer || useDeco is not null, target, uw, uh, f.UseDepth + 1, _limits.MaxLayerDepth, ctxFill, ctxStroke, useBox, useDeco, useMeas);
     }
 
     private static bool IsAncestorOrSelf(SvgElement candidate, SvgElement of)
@@ -565,16 +645,16 @@ internal sealed partial class SceneBuilder
         if (symbol)
         {
             // A symbol only renders through use; its style comes from the use element. SVG 1.1 gives it no transform, and neither do we.
-            if (!Begin(f, e, out SvgStyle sst, out Affine sctm, ignoreTransform: true) || sst.Opacity <= 0)
+            if (!Begin(f, e, out SvgStyle sst, out Affine sctm, ignoreTransform: true) || (sst.Opacity <= 0 && !Measuring))
             {
                 return;
             }
 
-            OpenViewport(stack, f, e, sst, sctm, 0, 0, useW ?? new Length(100, LengthUnit.Percent), useH ?? new Length(100, LengthUnit.Percent));
+            OpenViewport(stack, f, e, sst, sctm, _rel, 0, 0, useW ?? new Length(100, LengthUnit.Percent), useH ?? new Length(100, LengthUnit.Percent));
             return;
         }
 
-        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || st.Opacity <= 0)
+        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || (st.Opacity <= 0 && !Measuring))
         {
             return;
         }
@@ -590,10 +670,10 @@ internal sealed partial class SceneBuilder
         double y = Resolve(ParseLength(e.Attr("y")), Axis.Y, st, f.Vp);
         Length lw = useW ?? (Length.TryParse(e.Attr("width") ?? string.Empty, out Length a) ? a : new Length(100, LengthUnit.Percent));
         Length lh = useH ?? (Length.TryParse(e.Attr("height") ?? string.Empty, out Length b) ? b : new Length(100, LengthUnit.Percent));
-        OpenViewport(stack, f, e, st, ctm, x, y, lw, lh);
+        OpenViewport(stack, f, e, st, ctm, _rel, x, y, lw, lh);
     }
 
-    private void OpenViewport(Stack<Frame> stack, Frame f, SvgElement e, in SvgStyle st, Affine ctm, double x, double y, Length lw, Length lh)
+    private void OpenViewport(Stack<Frame> stack, Frame f, SvgElement e, in SvgStyle st, Affine ctm, Affine rel, double x, double y, Length lw, Length lh)
     {
         double w = Resolve(lw, Axis.X, st, f.Vp);
         double h = Resolve(lh, Axis.Y, st, f.Vp);
@@ -603,10 +683,13 @@ internal sealed partial class SceneBuilder
         }
 
         Affine inner = ctm.Multiply(Affine.Translate(x, y));
+        Affine relInner = rel.Multiply(Affine.Translate(x, y));
         Viewport vp = new(w, h);
         if (SvgValues.TryViewBox(e.Attr("viewBox"), out double vx, out double vy, out double vw, out double vh))
         {
-            inner = inner.Multiply(AspectRatio.Parse(e.Attr("preserveAspectRatio")).Fit(vx, vy, vw, vh, w, h));
+            Affine fit = AspectRatio.Parse(e.Attr("preserveAspectRatio")).Fit(vx, vy, vw, vh, w, h);
+            inner = inner.Multiply(fit);
+            relInner = relInner.Multiply(fit);
             vp = new Viewport(vw, vh, vx, vy);
         }
 
@@ -618,7 +701,9 @@ internal sealed partial class SceneBuilder
 
         clip = OverflowClip(clip, e, ctm, x, y, w, h);
 
-        Open(stack, f, e.Children, st, inner, vp, clip, st.NeedsLayer || deco is not null, maxLayers: _limits.MaxLayerDepth, deco: deco);
+        // The content space of an svg is inside its x, y and viewBox mapping; the box is reported there, and its parent sees it through the mapping.
+        MeasureAcc? own = Container(f, e, st, relInner, inner, Affine.Identity);
+        Open(stack, f, e.Children, st, inner, vp, clip, st.NeedsLayer || deco is not null, maxLayers: _limits.MaxLayerDepth, deco: deco, own: own);
     }
 
     private static Length ParseLength(string? v) => v is not null && Length.TryParse(v, out Length l) ? l : Length.Zero;
@@ -685,16 +770,17 @@ internal sealed partial class SceneBuilder
     // The first direct child that can be rendered and whose conditions hold is the only one that is; the switch itself behaves as a group.
     private void PushSwitch(Stack<Frame> stack, Frame f, SvgElement e)
     {
-        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || st.Opacity <= 0)
+        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || (st.Opacity <= 0 && !Measuring))
         {
             return;
         }
 
+        MeasureAcc? own = Container(f, e, st, _rel, ctm, Affine.Identity);
         foreach (SvgElement child in e.Children)
         {
             if (IsSwitchCandidate(child.Name) && Conditions(child))
             {
-                Open(stack, f, [child], st, ctm, f.Vp, f.Clip, st.Opacity < 1, maxLayers: _limits.MaxLayerDepth);
+                Open(stack, f, [child], st, ctm, f.Vp, f.Clip, st.Opacity < 1, maxLayers: _limits.MaxLayerDepth, own: own);
                 return;
             }
         }
@@ -799,10 +885,12 @@ internal sealed partial class SceneBuilder
     // An image with a data: URI: a raster decoded by the library's own codecs, or a nested SVG document. Any other href is dangling.
     private void EmitImage(Stack<Frame> stack, Frame f, SvgElement e)
     {
-        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || st.Opacity <= 0 || !st.Visible)
+        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || ((st.Opacity <= 0 || !st.Visible) && !Measuring))
         {
             return;
         }
+
+        Affine imgRel = _rel;
 
         // A picture is read once per element, however many times use instantiates it.
         if (!_pictures.TryGetValue(e, out Picture? picture))
@@ -813,6 +901,19 @@ internal sealed partial class SceneBuilder
 
         if (picture is null)
         {
+            if (Measuring && Length.TryParse(e.Attr("width") ?? string.Empty, out Length pw) && Length.TryParse(e.Attr("height") ?? string.Empty, out Length ph))
+            {
+                // A picture that cannot be read still occupies its box when the element says how big it is.
+                double bx = Resolve(ParseLength(e.Attr("x")), Axis.X, st, f.Vp);
+                double by = Resolve(ParseLength(e.Attr("y")), Axis.Y, st, f.Vp);
+                double bw = Resolve(pw, Axis.X, st, f.Vp);
+                double bh = Resolve(ph, Axis.Y, st, f.Vp);
+                if (bw > 0 && bh > 0)
+                {
+                    Report(f, e, imgRel, ctm, bx, by, bx + bw, by + bh);
+                }
+            }
+
             return;
         }
 
@@ -847,6 +948,15 @@ internal sealed partial class SceneBuilder
         if (!(w > 0) || !(h > 0) || !double.IsFinite(w) || !double.IsFinite(h))
         {
             return;
+        }
+
+        if (Measuring)
+        {
+            Report(f, e, imgRel, ctm, x, y, x + w, y + h);
+            if (st.Opacity <= 0 || !st.Visible)
+            {
+                return;
+            }
         }
 
         AspectRatio ar = AspectRatio.Parse(e.Attr("preserveAspectRatio"));
@@ -981,6 +1091,12 @@ internal sealed partial class SceneBuilder
         if (geometry is null || geometry.IsEmpty)
         {
             return;
+        }
+
+        if (Measuring)
+        {
+            System.Drawing.RectangleF gb = geometry.Bounds;
+            Report(f, e, _rel, ctm, gb.Left, gb.Top, gb.Right, gb.Bottom);
         }
 
         if (st.Opacity <= 0)

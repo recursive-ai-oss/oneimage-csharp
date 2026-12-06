@@ -266,8 +266,54 @@ internal sealed class RImage : RNode
 /// <summary>The pixels of a raster picture ready to be sampled.</summary>
 internal sealed record SampledPixels(Rgba32[] Pixels, int Width, int Height);
 
-/// <summary>The box of a text content element: in the text element's user space, and in the outermost viewport (natural size, root viewBox applied).</summary>
-internal readonly record struct TextBoxRecord(double X, double Y, double W, double H, double VX, double VY, double VW, double VH);
+/// <summary>The box of an element: in the element's user space, and in the outermost viewport (natural size, root viewBox applied).</summary>
+internal readonly record struct BoxRecord(double X, double Y, double W, double H, double VX, double VY, double VW, double VH);
+
+/// <summary>
+/// Collects the geometry under one container while boxes are measured: the union of its children's boxes in the container's content space.
+/// <see cref="Rel"/> maps the container's user space to its parent's, <see cref="ElCtm"/> to the viewport, and <see cref="Fold"/> the content space to the user space.
+/// </summary>
+internal sealed class MeasureAcc(Dom.SvgElement element, MeasureAcc? parent, Dom.Affine rel, Dom.Affine elCtm, Dom.Affine fold)
+{
+    public Dom.SvgElement Element { get; } = element;
+
+    public MeasureAcc? Parent { get; } = parent;
+
+    public Dom.Affine Rel { get; } = rel;
+
+    public Dom.Affine ElCtm { get; } = elCtm;
+
+    public Dom.Affine Fold { get; } = fold;
+
+    public bool Has { get; private set; }
+
+    public double X0 { get; private set; }
+
+    public double Y0 { get; private set; }
+
+    public double X1 { get; private set; }
+
+    public double Y1 { get; private set; }
+
+    public void Add(double x0, double y0, double x1, double y1)
+    {
+        if (!double.IsFinite(x0 + y0 + x1 + y1))
+        {
+            return;
+        }
+
+        if (!Has)
+        {
+            (X0, Y0, X1, Y1, Has) = (x0, y0, x1, y1, true);
+            return;
+        }
+
+        X0 = Math.Min(X0, x0);
+        Y0 = Math.Min(Y0, y0);
+        X1 = Math.Max(X1, x1);
+        Y1 = Math.Max(Y1, y1);
+    }
+}
 
 /// <summary>The render tree of one document, independent of the output size.</summary>
 internal sealed class SvgScene
@@ -297,6 +343,6 @@ internal sealed class SvgScene
 
     public BoundsGrid? Grid { get; }
 
-    /// <summary>Gets the boxes of text content elements; <see langword="null"/> unless the scene was built to measure text.</summary>
-    public Dictionary<Dom.SvgElement, TextBoxRecord>? TextBoxes { get; set; }
+    /// <summary>Gets the boxes of the elements; <see langword="null"/> unless the scene was built to measure boxes.</summary>
+    public Dictionary<Dom.SvgElement, BoxRecord>? Boxes { get; set; }
 }

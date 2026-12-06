@@ -31,19 +31,19 @@ public sealed class SvgTextApiTests
 
     // ---- text boxes ----
 
-    private static SvgTextBounds Measure(string body)
+    private static SvgElementBounds Measure(string body)
     {
         string svg = $"<svg {Ns} viewBox='0 0 200 100' width='200' height='100' font-family='Noto Sans'>{body}</svg>";
-        return SvgTextBounds.Load(Encoding.UTF8.GetBytes(svg), new SvgFormat(null, fonts: Options()));
+        return SvgElementBounds.Load(Encoding.UTF8.GetBytes(svg), new SvgFormat(null, fonts: Options()));
     }
 
     [Fact]
     public void TextAndTspanBoxesFollowTheTransformedGroup()
     {
-        SvgTextBounds b = Measure("<g transform='translate(50 10) scale(2)'><text id='t' x='10' y='30' font-size='20'>A<tspan id='s'>BC</tspan></text></g>");
+        SvgElementBounds b = Measure("<g transform='translate(50 10) scale(2)'><text id='t' x='10' y='30' font-size='20'>A<tspan id='s'>BC</tspan></text></g>");
 
-        Assert.True(b.TryGetBox("t", out SvgTextBox t));
-        Assert.True(b.TryGetBox("s", out SvgTextBox s));
+        Assert.True(b.TryGetBox("t", out SvgBox t));
+        Assert.True(b.TryGetBox("s", out SvgBox s));
 
         // User space: the cells start at the text's x and are as tall as the font's ascent plus descent, around the baseline y=30.
         Assert.Equal(10, t.User.X, 6);
@@ -63,8 +63,8 @@ public sealed class SvgTextApiTests
     [Fact]
     public void ARotatedTextHasAnUprightViewportBoxAroundTheTurnedCells()
     {
-        SvgTextBounds b = Measure("<text id='t' x='50' y='50' font-size='20' transform='rotate(90 50 50)'>ABABAB</text>");
-        Assert.True(b.TryGetBox("t", out SvgTextBox t));
+        SvgElementBounds b = Measure("<text id='t' x='50' y='50' font-size='20' transform='rotate(90 50 50)'>ABABAB</text>");
+        Assert.True(b.TryGetBox("t", out SvgBox t));
 
         // The element's own transform is left out of the user box and put into the viewport box: the row of cells turns into a column.
         Assert.True(t.User.Width > t.User.Height);
@@ -75,16 +75,16 @@ public sealed class SvgTextApiTests
     [Fact]
     public void HandlesIdsAndHiddenText()
     {
-        SvgTextBounds b = Measure(
+        SvgElementBounds b = Measure(
             "<g><text id='a' x='5' y='20' font-size='10' opacity='0'>A</text></g><text id='h' x='5' y='40' font-size='10' visibility='hidden'>B</text>"
             + "<text id='n' x='5' y='60' font-size='10' display='none'>C</text><rect id='r' width='4' height='4'/>");
 
         // Opacity 0 and visibility hidden keep their geometry; display none has none.
-        Assert.True(b.TryGetBox("a", out SvgTextBox a));
+        Assert.True(b.TryGetBox("a", out SvgBox a));
         Assert.True(a.User.Width > 0);
         Assert.True(b.TryGetBox("h", out _));
         Assert.False(b.TryGetBox("n", out _));
-        Assert.False(b.TryGetBox("r", out _));
+        Assert.True(b.TryGetBox("r", out _));
         Assert.False(b.TryGetBox("missing", out _));
 
         // Pre-order numbering: svg 0, g 1, a 2, h 3, n 4, r 5.
@@ -92,9 +92,9 @@ public sealed class SvgTextApiTests
         Assert.Equal(2, node);
         Assert.True(b.TryGetNode("r", out int rect));
         Assert.Equal(5, rect);
-        Assert.True(b.TryGetBox(node, out SvgTextBox byNode));
+        Assert.True(b.TryGetBox(node, out SvgBox byNode));
         Assert.Equal(a, byNode);
-        Assert.Equal([2, 3], b.Elements.Select(e => e.Node));
+        Assert.Equal([0, 1, 2, 3, 5], b.Elements.Select(e => e.Node));
         Assert.False(b.TryGetBox(99, out _));
     }
 
