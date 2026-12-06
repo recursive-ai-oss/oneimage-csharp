@@ -9,7 +9,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Filling the same path a whole number of pixels away gives the same pixels, bit for bit, shifted by that distance (first shipped in 1.11.5-preview.1, below).
-- A shape's pixels no longer depend on the other shapes in the same path. Flattened points were stored as floats relative to the path's corner, so their rounding changed with how far the path reached; a glyph drawn inside a whole line of text could come out one level different from the same glyph drawn alone. Flattened points are now rounded to a fixed 1/4096 px grid first (an edge moves by at most 1/8192 px). Antialiased edge pixels of text and curves can change by one level compared with 1.11.4.
+- A shape's pixels no longer depend on the other shapes in the same path. Flattened points were stored as floats relative to the path's corner, so their rounding changed with how far the path reached; a glyph drawn inside a whole line of text could come out one level different from the same glyph drawn alone. Flattened points are now rounded to a fixed 1/4096 px grid first (an edge moves by at most 1/8192 px). Together with the fix below, antialiased edge pixels of drawings and text change by at most one level on most pixels compared with 1.11.4, and by two levels on a few single pixels.
 - GIF: a frame with neither a local nor a global color table now decodes instead of throwing, as in browsers: its transparent index and any pixel its data does not reach are transparent, every other index is opaque black.
 
 ### Added
