@@ -16,7 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- Strokes wider than the radius of curvature of the path (an arc of radius 50 stroked 200 wide) now cover the whole region the pen sweeps, including around the centre, instead of leaving holes where the inner edge folds over. Strokes narrower than the curve are unchanged, byte for byte. Figures over 65,536 segments and single sharp corners keep the previous outline.
+- Strokes wider than the radius of curvature of the path (an arc of radius 50 stroked 200 wide) now cover the whole region the pen sweeps, including around the center, instead of leaving holes where the inner edge folds over. Strokes narrower than the curve are unchanged, byte for byte. Figures over 65,536 segments and single sharp corners keep the previous outline.
 
 ## [1.11.5] - 2026-12-06
 

@@ -305,7 +305,7 @@ For hosts that draw SVG inline in a page. All three are additive; documents and 
 
 ### Overflow of the root viewport
 
-An `Image` load always clips to the viewport and has the viewport's size. Hosts that embed inline SVG and honour CSS `overflow: visible` on the outermost `svg` (CSS Overflow 3, SVG 2) use **`SvgOverflowRender`** instead: `SvgOverflowRender.Load(bytes or stream, format, limits)` builds the render tree once; then
+An `Image` load always clips to the viewport and has the viewport's size. Hosts that embed inline SVG and honor CSS `overflow: visible` on the outermost `svg` (CSS Overflow 3, SVG 2) use **`SvgOverflowRender`** instead: `SvgOverflowRender.Load(bytes or stream, format, limits)` builds the render tree once; then
 
 - `Render(targetWidth, targetHeight, region, forceVisible = false)` draws any `ImageRect` of the *output pixel space* (the viewport drawn at the target size, top-left at (0, 0)); the rectangle may reach into negative coordinates or past the viewport. It returns an 8-bit sRGB `Image` whose pixel (0, 0) is output pixel (`region.X`, `region.Y`).
 - `GetPaintedBounds()` (user units) and `GetPaintedPixelBounds(w, h)` (whole pixels, rounded outward, possibly negative) give the area that holds ink: the union of the render tree's node boxes, so strokes with caps and joins, markers, text, images and filter regions are in, plus half a pixel of anti-aliasing slack (more at sharp miters).

@@ -53,7 +53,7 @@ writers, name it: `image.Save(stream, PngFormat.Instance)`.
 
 Features for hosts that render HTML and SVG, and a stroke fix.
 
-- **Fixed: strokes wider than the curve they follow** (an arc stroked wider than its radius) cover everything the pen sweeps, with no holes near the centre. Ordinary strokes are unchanged.
+- **Fixed: strokes wider than the curve they follow** (an arc stroked wider than its radius) cover everything the pen sweeps, with no holes near the center. Ordinary strokes are unchanged.
 - **New: `SrcOverArithmetic.Shift`**, an opt-in 8-bit source-over that matches browser canvases bit for bit.
 - **New in the SVG package:** bounding boxes of every element (`SvgElementBounds`), drawing outside the viewport for `overflow: visible` (`SvgOverflowRender`), font-family aliases and host font faces, and `baseline-shift` keywords and percentages.
 
