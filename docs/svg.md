@@ -294,6 +294,14 @@ Text is laid out by the SVG package and shaped and outlined by `OneImage.Text`; 
 
 Known gaps: vertical `text-orientation`.
 
+### Text boxes, family aliases and host faces
+
+For hosts that draw SVG inline in a page. All three are additive; documents and options that do not use them render as before.
+
+- **`SvgTextBounds`** lays out a document's text (with the fonts, limits and languages of an `SvgFormat`) and answers `getBBox()` and `getBoundingClientRect()` for `text`, `tspan`, `textPath`, `tref` and `a`. `SvgTextBounds.Load(bytes or stream, format)`, then `TryGetBox(id, out box)` or `TryGetBox(node, out box)`; `TryGetNode(id, out node)` and `Elements` give document-node handles (pre-order position among the SVG-namespace elements, root `svg` = 0). The box follows SVG 2 for text: the union of the characters' cells, each as wide as the glyph's advance and as tall as the font's ascent plus descent, not the glyph ink; it is the same box paint servers use for `objectBoundingBox`. `SvgTextBox.User` is in the element's user space (its own `transform` not applied); `SvgTextBox.Viewport` has every transform and the root `viewBox` mapping applied, as an upright rectangle in the outermost viewport's natural-size pixels. `visibility: hidden` and `opacity: 0` text keep their boxes; `display: none` text has none. Nothing is rasterized. Shapes' own hidden-element bounding boxes (the gap noted under the roadmap) are unchanged.
+- **`SvgFontOptions.FamilyAlias`** is a `Func<string, string?>` asked for each non-generic family name in a `font-family` list. Its answer is looked up among the added fonts and faces, then installed fonts, before the name as written; `null`, empty or an unavailable answer falls through to the name itself. Generic families (`serif`, `sans-serif`, ...) are not passed to it.
+- **`SvgFontOptions.AddFace(family, data or Font, weight, italic)`** registers one face under a family name, weight and slant like an `@font-face` rule, whatever the file calls itself. A face is used only where a `font-family` list names its family (it is not a glyph fallback for other families); faces of a family are matched by the CSS Fonts 4 rules, the first added winning a tie. Fonts inside the document are still never loaded from the document.
+
 ## Testing against resvg's suite
 
 Correctness is measured against the public test collection of the resvg project: its SVG files and reference PNGs, only. The committed subset lives in `tests/testdata/resvg` (MIT OR Apache-2.0, notice in `THIRD-PARTY-NOTICES.md`); `tools/fetch-resvg-tests.sh` downloads the full collection with its fonts at a pinned commit, and `ONEIMAGE_RESVG_TESTS` points the tests at it.

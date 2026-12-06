@@ -78,6 +78,7 @@ internal sealed class SvgFontSelector
     private readonly Dictionary<string, string[]> _generic;
     private readonly string[] _fallback;
     private readonly bool _system;
+    private readonly Func<string, string?>? _alias;
     private readonly Dictionary<(Font, long), Font> _sized = [];
     private readonly Dictionary<(FontFamily, FontStyle), Font> _systemProto = [];
     private readonly Dictionary<string, FontChain> _chains = [];
@@ -105,6 +106,7 @@ internal sealed class SvgFontSelector
 
             _fallback = options.SnapshotFallback();
             _system = options.UseSystemFonts;
+            _alias = options.SnapshotAlias();
         }
 
         foreach (SvgFontEntry e in _entries)
@@ -252,6 +254,11 @@ internal sealed class SvgFontSelector
 
         foreach (SvgFontEntry e in _entries)
         {
+            if (e.NamedOnly)
+            {
+                continue;
+            }
+
             Font f = Sized(e.Proto, size);
             if (!list.Contains(f))
             {
@@ -286,6 +293,16 @@ internal sealed class SvgFontSelector
             return null;
         }
 
+        if (_alias is not null && _alias(name) is { } target && target.AsSpan().Trim() is { IsEmpty: false } && FindNamed(target.Trim(), weight, italic, size) is { } aliased)
+        {
+            return aliased;
+        }
+
+        return FindNamed(name, weight, italic, size);
+    }
+
+    private Font? FindNamed(string name, int weight, bool italic, double size)
+    {
         if (_byFamily.TryGetValue(name, out List<SvgFontEntry>? entries))
         {
             return Sized(Best(entries, weight, italic).Proto, size);

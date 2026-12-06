@@ -141,8 +141,19 @@ internal sealed partial class SceneBuilder
     /// <param name="imageLimits">The limits that bound the decoding of embedded raster images; the defaults when <see langword="null"/>.</param>
     /// <param name="languages">The languages <c>systemLanguage</c> is matched against; <c>en</c> when <see langword="null"/>.</param>
     /// <param name="fonts">The fonts text is drawn with; installed fonts only when <see langword="null"/>.</param>
-    public static SvgScene Build(SvgDocument doc, SvgLimits limits, CancellationToken cancel, ImageLimits? imageLimits = null, IReadOnlyList<string>? languages = null, SvgFontOptions? fonts = null) =>
-        new SceneBuilder(doc, limits, imageLimits ?? ImageLimits.Default, languages ?? DefaultLanguages, 0, new Budget { Paths = new PathData.PathBudget(limits.MaxPathSegments) }, new SvgFontSelector(fonts), cancel).BuildRoot();
+    /// <param name="measureText">Record the boxes of text content elements in <see cref="SvgScene.TextBoxes"/>.</param>
+    public static SvgScene Build(SvgDocument doc, SvgLimits limits, CancellationToken cancel, ImageLimits? imageLimits = null, IReadOnlyList<string>? languages = null, SvgFontOptions? fonts = null, bool measureText = false)
+    {
+        var builder = new SceneBuilder(doc, limits, imageLimits ?? ImageLimits.Default, languages ?? DefaultLanguages, 0, new Budget { Paths = new PathData.PathBudget(limits.MaxPathSegments) }, new SvgFontSelector(fonts), cancel);
+        if (measureText)
+        {
+            builder._textBoxes = [];
+        }
+
+        SvgScene scene = builder.BuildRoot();
+        scene.TextBoxes = builder._textBoxes;
+        return scene;
+    }
 
     private SvgScene BuildRoot()
     {

@@ -34,6 +34,7 @@ public sealed class SvgFontOptions
         }
 
         _fallback.AddRange(other._fallback);
+        FamilyAlias = other.FamilyAlias;
         UseSystemFonts = other.UseSystemFonts;
         _defaultFontSize = other._defaultFontSize;
     }
@@ -43,6 +44,19 @@ public sealed class SvgFontOptions
     /// <see langword="true"/>. Switch it off for output that must not depend on the machine.
     /// </summary>
     public bool UseSystemFonts { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a callback that maps a family name used by a document (<c>Arial</c>, <c>Helvetica Neue</c>) to the name of a family the host
+    /// provides, so a page's own font resolution decides what text looks like. The default is <see langword="null"/>: names are looked up as written.
+    /// </summary>
+    /// <remarks>
+    /// The callback is asked once for every non-generic family name in a <c>font-family</c> list (generic families such as <c>serif</c> are never
+    /// passed to it, and keep their own mapping, see <see cref="SetGenericFamily"/>), and its answer is looked up among the added fonts and faces,
+    /// then the installed ones. Return <see langword="null"/> or an empty string, or a name that is not available, to use the name as written.
+    /// The callback may be called from any thread and more than once for the same name; it should be fast and must not throw. The answer is
+    /// not mapped again, so an alias cannot loop. Without a callback, output is unchanged.
+    /// </remarks>
+    public Func<string, string?>? FamilyAlias { get; set; }
 
     /// <summary>
     /// Gets or sets the size in pixels of the CSS <c>medium</c> font, which is the <c>font-size</c> text has when nothing in the document sets one.
@@ -115,6 +129,68 @@ public sealed class SvgFontOptions
         return names;
     }
 
+    /// <summary>
+    /// Adds one face under a family name, as a CSS <c>@font-face</c> rule does: the family name, weight and slant given here decide when the
+    /// face is used, whatever the font file calls itself. If the data holds several faces (a collection), the first is used.
+    /// </summary>
+    /// <remarks>
+    /// A face is used only where a document's <c>font-family</c> list names <paramref name="family"/>; unlike <see cref="AddFont(string)"/> it is
+    /// not a fallback for characters other fonts lack. Among faces of one family the CSS Fonts 4 matching picks by slant, then weight; for two
+    /// faces with the same weight and slant the first one added wins. A variable font is set to the weight the text asks for.
+    /// </remarks>
+    /// <param name="family">The family name a document uses, compared ignoring case.</param>
+    /// <param name="data">The font file (TrueType, OpenType/CFF, a collection, WOFF or WOFF2), copied.</param>
+    /// <param name="weight">The face's CSS weight, 1 to 1000. The default is 400.</param>
+    /// <param name="italic"><see langword="true"/> when the face is italic or oblique. The default is <see langword="false"/>.</param>
+    /// <exception cref="ArgumentException"><paramref name="family"/> is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="weight"/> is outside 1 to 1000.</exception>
+    /// <exception cref="FontFormatException">The data is not a usable font.</exception>
+    public void AddFace(string family, ReadOnlyMemory<byte> data, int weight = 400, bool italic = false)
+    {
+        CheckFace(family, weight);
+        var collection = new FontCollection();
+        IReadOnlyList<FontFamily> families = collection.AddCollection(data);
+        foreach (FontFamily f in families)
+        {
+            foreach (FontStyle style in f.GetAvailableStyles())
+            {
+                _entries.Add(new SvgFontEntry(family.Trim(), weight, italic, f.CreateFont(1, style), NamedOnly: true));
+                return;
+            }
+        }
+
+        throw new FontFormatException("The data holds no usable face.");
+    }
+
+    /// <summary>Adds a face from a font that is already loaded, under a family name, weight and slant; see <see cref="AddFace(string, ReadOnlyMemory{byte}, int, bool)"/>.</summary>
+    /// <param name="family">The family name a document uses, compared ignoring case.</param>
+    /// <param name="font">The loaded font; its size is ignored (text is drawn at the size the document asks for).</param>
+    /// <param name="weight">The face's CSS weight, 1 to 1000. The default is 400.</param>
+    /// <param name="italic"><see langword="true"/> when the face is italic or oblique. The default is <see langword="false"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="family"/> or <paramref name="font"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="family"/> is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="weight"/> is outside 1 to 1000.</exception>
+    public void AddFace(string family, Font font, int weight = 400, bool italic = false)
+    {
+        CheckFace(family, weight);
+        ArgumentNullException.ThrowIfNull(font);
+        _entries.Add(new SvgFontEntry(family.Trim(), weight, italic, font, NamedOnly: true));
+    }
+
+    private static void CheckFace(string family, int weight)
+    {
+        ArgumentNullException.ThrowIfNull(family);
+        if (family.AsSpan().Trim().IsEmpty)
+        {
+            throw new ArgumentException("The family name is empty.", nameof(family));
+        }
+
+        if (weight is < 1 or > 1000)
+        {
+            throw new ArgumentOutOfRangeException(nameof(weight), weight, "The weight must be from 1 to 1000.");
+        }
+    }
+
     /// <summary>Adds the fonts of a font file read from a stream; see <see cref="AddFont(string)"/>.</summary>
     /// <param name="stream">The stream, read to its end.</param>
     /// <returns>The names of the families the stream adds.</returns>
@@ -152,7 +228,9 @@ public sealed class SvgFontOptions
     internal Dictionary<string, string[]> SnapshotGeneric() => new(_generic, StringComparer.OrdinalIgnoreCase);
 
     internal string[] SnapshotFallback() => [.. _fallback];
+
+    internal Func<string, string?>? SnapshotAlias() => FamilyAlias;
 }
 
 /// <summary>One face registered with <see cref="SvgFontOptions"/>.</summary>
-internal sealed record SvgFontEntry(string Family, int Weight, bool Italic, Font Proto);
+internal sealed record SvgFontEntry(string Family, int Weight, bool Italic, Font Proto, bool NamedOnly = false);

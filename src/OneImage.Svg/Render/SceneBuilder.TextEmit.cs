@@ -28,6 +28,9 @@ internal sealed partial class SceneBuilder
 
     private readonly Dictionary<TSpan, SpanPaint> _spanPaints = [];
 
+    // Set only when text boxes are wanted (SvgTextBounds); rendering never fills it.
+    private Dictionary<SvgElement, TextBoxRecord>? _textBoxes;
+
     private SpanPaint PaintOfSpan(TSpan sp, Frame f, Affine ctm, ref BBoxHolder? bbox)
     {
         if (_spanPaints.TryGetValue(sp, out SpanPaint? cached))
@@ -107,11 +110,7 @@ internal sealed partial class SceneBuilder
                 continue;
             }
 
-            FontMetrics fm = p.Font.Metrics;
-            double scale = p.Font.Size / (double)fm.UnitsPerEm;
-            double asc = Math.Abs(fm.Ascender) * scale;
-            double desc = Math.Abs(fm.Descender) * scale;
-            (double ax, double ay, double bx, double by) = p.FrameMatrix.TransformRect(0, -asc, p.Upright ? p.Cluster.VerticalAdvance : p.Cluster.Advance, desc);
+            (double ax, double ay, double bx, double by) = CellRect(p);
             x0 = Math.Min(x0, ax);
             y0 = Math.Min(y0, ay);
             x1 = Math.Max(x1, bx);
@@ -121,9 +120,50 @@ internal sealed partial class SceneBuilder
         return x1 >= x0 && y1 >= y0 && double.IsFinite(x0 + y0 + x1 + y1) ? new Box(x0, y0, x1 - x0, y1 - y0) : null;
     }
 
+    // The cell of one cluster: its advance wide, from the font's ascent to its descent, bounded in the text element's user space.
+    private static (double X0, double Y0, double X1, double Y1) CellRect(Placed p)
+    {
+        FontMetrics fm = p.Font.Metrics;
+        double scale = p.Font.Size / (double)fm.UnitsPerEm;
+        double asc = Math.Abs(fm.Ascender) * scale;
+        double desc = Math.Abs(fm.Descender) * scale;
+        return p.FrameMatrix.TransformRect(0, -asc, p.Upright ? p.Cluster.VerticalAdvance : p.Cluster.Advance, desc);
+    }
+
+    // Records, for every text content element of one laid-out text, the union of its characters' cells (SVG 2 getBBox), in the text element's
+    // user space and in the outermost viewport. The first instance of an element wins (a use can instantiate it several times).
+    private void RecordTextBoxes(TextModel m, List<Placed> placed, Affine ctm)
+    {
+        var boxes = new Dictionary<TSpan, (double X0, double Y0, double X1, double Y1)>();
+        foreach (Placed p in placed)
+        {
+            if (p.Skip)
+            {
+                continue;
+            }
+
+            (double ax, double ay, double bx, double by) = CellRect(p);
+            for (TSpan? s = p.Span; s is not null; s = s.Parent)
+            {
+                boxes[s] = boxes.TryGetValue(s, out var b) ? (Math.Min(b.X0, ax), Math.Min(b.Y0, ay), Math.Max(b.X1, bx), Math.Max(b.Y1, by)) : (ax, ay, bx, by);
+            }
+        }
+
+        foreach (TSpan s in m.Spans)
+        {
+            if (!boxes.TryGetValue(s, out var b) || !double.IsFinite(b.X0 + b.Y0 + b.X1 + b.Y1) || _textBoxes!.ContainsKey(s.El))
+            {
+                continue;
+            }
+
+            (double vx0, double vy0, double vx1, double vy1) = ctm.TransformRect(b.X0, b.Y0, b.X1, b.Y1);
+            _textBoxes[s.El] = new TextBoxRecord(b.X0, b.Y0, b.X1 - b.X0, b.Y1 - b.Y0, vx0, vy0, vx1 - vx0, vy1 - vy0);
+        }
+    }
+
     private void EmitText(Stack<Frame> stack, Frame f, SvgElement e)
     {
-        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || st.Opacity <= 0)
+        if (!Begin(f, e, out SvgStyle st, out Affine ctm) || (st.Opacity <= 0 && _textBoxes is null))
         {
             return;
         }
@@ -136,6 +176,16 @@ internal sealed partial class SceneBuilder
 
         List<Placed> placed = LayoutText(m, f.Vp);
         if (placed.Count == 0)
+        {
+            return;
+        }
+
+        if (_textBoxes is not null)
+        {
+            RecordTextBoxes(m, placed, ctm);
+        }
+
+        if (st.Opacity <= 0)
         {
             return;
         }

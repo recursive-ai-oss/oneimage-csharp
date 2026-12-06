@@ -266,6 +266,9 @@ internal sealed class RImage : RNode
 /// <summary>The pixels of a raster picture ready to be sampled.</summary>
 internal sealed record SampledPixels(Rgba32[] Pixels, int Width, int Height);
 
+/// <summary>The box of a text content element: in the text element's user space, and in the outermost viewport (natural size, root viewBox applied).</summary>
+internal readonly record struct TextBoxRecord(double X, double Y, double W, double H, double VX, double VY, double VW, double VH);
+
 /// <summary>The render tree of one document, independent of the output size.</summary>
 internal sealed class SvgScene
 {
@@ -290,4 +293,7 @@ internal sealed class SvgScene
     public bool HasContent { get; }
 
     public BoundsGrid? Grid { get; }
+
+    /// <summary>Gets the boxes of text content elements; <see langword="null"/> unless the scene was built to measure text.</summary>
+    public Dictionary<Dom.SvgElement, TextBoxRecord>? TextBoxes { get; set; }
 }
