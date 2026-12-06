@@ -44,7 +44,7 @@ public class SvgBaselineShiftTests
         BinaryPrimitives.WriteUInt32BigEndian(maxp, 0x00010000);
         BinaryPrimitives.WriteUInt16BigEndian(maxp.AsSpan(4), 3);
         byte[] hmtx = [.. Be(1000, 0, 1000, 0, 1000, 0)];
-        byte[] cmap = new byte[12 + 6 + 2 * 57];
+        byte[] cmap = new byte[12 + 10 + (2 * 57)];
         BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(2), 1);
         BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(4), 3);
         BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(6), 1);
