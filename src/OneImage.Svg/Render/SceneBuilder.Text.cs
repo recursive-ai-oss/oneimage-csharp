@@ -179,7 +179,7 @@ internal sealed partial class SceneBuilder
             case ShiftKind.Length:
             {
                 Length l = span.Ts.ShiftLength;
-                double up = l.Unit == LengthUnit.Percent ? l.Value / 100 * parent.St.FontSize : Resolve(l, Axis.Other, span.St, vp);
+                double up = l.Unit == LengthUnit.Percent ? l.Value / 100 * PercentShiftBase(span, parent) : Resolve(l, Axis.Other, span.St, vp);
                 shift -= up;
                 break;
             }
@@ -491,6 +491,7 @@ internal sealed partial class SceneBuilder
             m.Text.Length--;
         }
 
+        ResolveLineShifts(m);
         return m;
     }
 

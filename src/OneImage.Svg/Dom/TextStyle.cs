@@ -29,6 +29,11 @@ internal enum ShiftKind
     Sub,
     Super,
     Length,
+
+    /// <summary>CSS Inline 3 <c>top</c>, <c>bottom</c> and <c>center</c>: aligned to the line box once the whole text is placed.</summary>
+    Top,
+    Bottom,
+    Center,
 }
 
 /// <summary>The text-specific computed values of one element (the ones <see cref="SvgStyle"/> does not carry).</summary>
@@ -59,6 +64,10 @@ internal sealed class TextStyle
     public double WordSpacing;
     public bool Rtl;
     public bool Vertical;
+
+    /// <summary><c>line-height</c>: NaN for <c>normal</c>; otherwise a factor of the font size when <see cref="LineHeightIsFactor"/>, else pixels.</summary>
+    public double LineHeight = double.NaN;
+    public bool LineHeightIsFactor;
     public BaselineKind Dominant;
     public bool Kerning = true;
     public bool PreserveSpace;
@@ -73,6 +82,9 @@ internal sealed class TextStyle
     public Length ShiftLength;
     public bool BidiEmbed;
     public bool BidiOverride;
+
+    /// <summary>The used <c>line-height</c> in pixels for text of <paramref name="fontSize"/>, NaN for <c>normal</c>.</summary>
+    public double LineHeightPx(double fontSize) => LineHeightIsFactor ? LineHeight * fontSize : LineHeight;
 
     public bool HasDecoration => Underline || Overline || LineThrough;
 
@@ -319,6 +331,9 @@ internal sealed class TextStyle
                     }
 
                     break;
+                case "line-height":
+                    ParseLineHeight(value, inherit, st, t);
+                    break;
                 case "baseline-shift":
                     if (inherit)
                     {
@@ -411,10 +426,49 @@ internal sealed class TextStyle
         }
     }
 
+    // line-height: normal | <number> | <length> | <percentage>. A number stays a factor (children scale it by their own font size);
+    // lengths and percentages are fixed in pixels here (a percentage is of this element's font size). A bad value is ignored.
+    private static void ParseLineHeight(string value, bool inherit, in SvgStyle st, TextStyle t)
+    {
+        if (inherit)
+        {
+            return;
+        }
+
+        if (value is "normal" or "initial")
+        {
+            t.LineHeight = double.NaN;
+            t.LineHeightIsFactor = false;
+        }
+        else if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && n >= 0 && double.IsFinite(n))
+        {
+            t.LineHeight = n;
+            t.LineHeightIsFactor = true;
+        }
+        else if (Length.TryParse(value, out Length l) && l.Value >= 0)
+        {
+            double? px = l.Unit == LengthUnit.Percent ? l.Value / 100 * st.FontSize : SpacingPx(value, st, 0);
+            if (px is { } v && double.IsFinite(v))
+            {
+                t.LineHeight = v;
+                t.LineHeightIsFactor = false;
+            }
+        }
+    }
+
     private static void ParseShift(string value, TextStyle t)
     {
         switch (value)
         {
+            case "top":
+                t.Shift = ShiftKind.Top;
+                return;
+            case "bottom":
+                t.Shift = ShiftKind.Bottom;
+                return;
+            case "center":
+                t.Shift = ShiftKind.Center;
+                return;
             case "baseline":
                 t.Shift = ShiftKind.None;
                 return;
@@ -653,7 +707,7 @@ internal static class TextFont
             return;
         }
 
-        string? style = null, variant = null, weight = null, size = null;
+        string? style = null, variant = null, weight = null, size = null, lineHeight = null;
         foreach (string tok in tokens)
         {
             string main = tok;
@@ -666,6 +720,10 @@ internal static class TextFont
             if (size is null && IsSizeToken(tok))
             {
                 size = main;
+                if (slash > 0 && slash < tok.Length - 1)
+                {
+                    lineHeight = tok[(slash + 1)..];
+                }
             }
             else if (size is null)
             {
@@ -694,6 +752,7 @@ internal static class TextFont
         e.Props["font-kerning"] = "auto";
         e.Props["font-weight"] = weight ?? "normal";
         e.Props["font-size"] = size;
+        e.Props["line-height"] = lineHeight ?? "normal";
         e.Props["font-family"] = family;
     }
 
