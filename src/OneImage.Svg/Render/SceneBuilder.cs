@@ -241,7 +241,7 @@ internal sealed partial class SceneBuilder
             nodes = [fillRect, .. nodes];
         }
 
-        return new SvgScene(width, height, nodes, _hasContent);
+        return new SvgScene(width, height, nodes, _hasContent) { RootOverflowVisible = OverflowVisible(root) };
     }
 
     private void Run(Stack<Frame> stack)

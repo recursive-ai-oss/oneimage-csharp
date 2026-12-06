@@ -292,6 +292,9 @@ internal sealed class SvgScene
 
     public bool HasContent { get; }
 
+    /// <summary>Gets whether the root <c>svg</c> element's <c>overflow</c> lets content show outside its viewport.</summary>
+    public bool RootOverflowVisible { get; init; }
+
     public BoundsGrid? Grid { get; }
 
     /// <summary>Gets the boxes of text content elements; <see langword="null"/> unless the scene was built to measure text.</summary>

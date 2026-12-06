@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `SrcOverArithmetic` (`Rounded` by default, `Shift`): an opt-in integer form of 8-bit Normal source-over, `out = round(c*sa/255) + ((dst*(256-sa)) >> 8)` on premultiplied values, that matches a browser's 8-bit canvas bit for bit. Chosen per call (`Image.Composite(overlay, SrcOverArithmetic.Shift, ...)`, `Image.Fill(..., SrcOverArithmetic.Shift, ...)`), per `Canvas` (`Canvas.SrcOverArithmetic`, fills and strokes) or per `Document` (`DocumentOptions.SrcOverArithmetic`). The default output is unchanged. See "8-bit source-over arithmetic" in docs/drawing.md.
+- SVG: `SvgOverflowRender` draws any rectangle of the output pixel space, so a root `svg` with `overflow: visible` (or a caller who forces it) paints outside its viewport; it reports the painted bounds. Loading an `Image` is unchanged.
 
 ## [1.11.5] - 2026-12-06
 

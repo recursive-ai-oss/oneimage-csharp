@@ -303,6 +303,17 @@ For hosts that draw SVG inline in a page. All three are additive; documents and 
 - **`SvgFontOptions.FamilyAlias`** is a `Func<string, string?>` asked for each non-generic family name in a `font-family` list. Its answer is looked up among the added fonts and faces, then installed fonts, before the name as written; `null`, empty or an unavailable answer falls through to the name itself. Generic families (`serif`, `sans-serif`, ...) are not passed to it.
 - **`SvgFontOptions.AddFace(family, data or Font, weight, italic)`** registers one face under a family name, weight and slant like an `@font-face` rule, whatever the file calls itself. A face is used only where a `font-family` list names its family (it is not a glyph fallback for other families); faces of a family are matched by the CSS Fonts 4 rules, the first added winning a tie. Fonts inside the document are still never loaded from the document.
 
+### Overflow of the root viewport
+
+An `Image` load always clips to the viewport and has the viewport's size. Hosts that embed inline SVG and honour CSS `overflow: visible` on the outermost `svg` (CSS Overflow 3, SVG 2) use **`SvgOverflowRender`** instead: `SvgOverflowRender.Load(bytes or stream, format, limits)` builds the render tree once; then
+
+- `Render(targetWidth, targetHeight, region, forceVisible = false)` draws any `ImageRect` of the *output pixel space* (the viewport drawn at the target size, top-left at (0, 0)); the rectangle may reach into negative coordinates or past the viewport. It returns an 8-bit sRGB `Image` whose pixel (0, 0) is output pixel (`region.X`, `region.Y`).
+- `GetPaintedBounds()` (user units) and `GetPaintedPixelBounds(w, h)` (whole pixels, rounded outward, possibly negative) give the area that holds ink: the union of the render tree's node boxes, so strokes with caps and joins, markers, text, images and filter regions are in, plus half a pixel of anti-aliasing slack (more at sharp miters).
+- The root clips unless its `overflow` (attribute, `style` or style sheet) is `visible` or `auto`; `inherit` is `visible` at the root. With nothing set it clips, like the user-agent style sheet for embedded `svg`. `OverflowVisible` reports the document's own value and `forceVisible: true` draws unclipped regardless. A clipping root leaves everything outside the viewport transparent and limits the painted bounds to the viewport.
+- Nested `svg`, `symbol`, `marker` and `pattern` clip to their viewports unless their own `overflow` is `visible`/`auto`, in every mode (tested).
+
+The root clip is the output rectangle itself, so no scene changes with the option: pixels inside the viewport equal an `Image` load drawn at the same size, and any rectangle equals the same pixels of a larger render (tiles equal whole renders, as for region reads). Output sizes go through `ImageLimits` before allocating.
+
 ## Testing against resvg's suite
 
 Correctness is measured against the public test collection of the resvg project: its SVG files and reference PNGs, only. The committed subset lives in `tests/testdata/resvg` (MIT OR Apache-2.0, notice in `THIRD-PARTY-NOTICES.md`); `tools/fetch-resvg-tests.sh` downloads the full collection with its fonts at a pinned commit, and `ONEIMAGE_RESVG_TESTS` points the tests at it.
