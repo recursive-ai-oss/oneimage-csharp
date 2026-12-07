@@ -210,7 +210,6 @@ public class EffectsOracleTests
     // channel come out up to 20 levels apart, because the cube root turns the 1e-4 float cancellation noise of the two
     // implementations into visible levels there; everywhere else they stay within 1 level.
     [Theory]
-    [InlineData(1, 8, 1.0)]
     [InlineData(2, 8, 1.0)]
     [InlineData(3, 8, 1.0)]
     [InlineData(4, 8, 1.0)]

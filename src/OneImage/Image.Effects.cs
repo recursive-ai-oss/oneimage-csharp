@@ -97,9 +97,9 @@ public sealed partial class Image
     /// <para>
     /// <b>Method.</b> The aperture is not summed over its area. It is a sum of <paramref name="components"/> separable complex
     /// kernels (Gaussian times a complex chirp) fitted to a disc, so the cost grows with the radius, not its square. More components
-    /// give a sharper disc edge and more cost; one component looks like a soft blob. The fit is the one published by Garcia,
-    /// "Circular Separable Convolution Depth of Field", the same family ImageSharp uses; it can ring slightly beside hard edges,
-    /// and results agree with ImageSharp's to within a few 8-bit levels. Pixels beyond the edge come from
+    /// give a sharper disc edge and more cost; one component is a soft Gaussian-like blob with no ringing and no dark halos. The fit is the one published by Garcia,
+    /// "Circular Separable Convolution Depth of Field", the same family ImageSharp uses; with two or more components it can ring slightly beside hard edges,
+    /// and those results agree with ImageSharp's to within a few 8-bit levels. Pixels beyond the edge come from
     /// <paramref name="edge"/>. Each tile reads its rectangle grown by the radius.
     /// </para>
     /// </summary>

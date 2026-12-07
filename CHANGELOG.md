@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `BokehBlur(components: 1)` drew hard, nearly black square halos around bright points: the published one-component fit has negative lobes (12% of its mass) that the highlight exponent amplifies and the final clamp turns black. One component is now a positive Gaussian-like blob; two to six components are unchanged.
+
 ## [1.11.6] - 2026-12-06
 
 ### Added

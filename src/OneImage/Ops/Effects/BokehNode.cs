@@ -9,7 +9,8 @@ namespace OneImage;
 /// <c>K_k(n) = exp(-a_k u) (cos(b_k u) + i sin(b_k u))</c> with <c>u = (n s / r)²</c> for n = -r..r (s is a per-count scale), and the
 /// two-dimensional kernel is <c>sum_k A_k Re(K_k(x) K_k(y)) + B_k Im(K_k(x) K_k(y))</c>, normalized to sum 1. Because the
 /// product of complex numbers splits into real products, each component costs four real 1-D passes. The parameters (a, b, A, B)
-/// are the published fits of Garcia, "Circular Separable Convolution Depth of Field" (2017), for 1 to 6 components.
+/// are the published fits of Garcia, "Circular Separable Convolution Depth of Field" (2017), for 2 to 6 components; one component
+/// is a positive Gaussian blob instead, because the fit for one rings badly.
 /// </summary>
 internal sealed class BokehKernels
 {
@@ -18,7 +19,9 @@ internal sealed class BokehKernels
     // a, b, A, B per component.
     private static readonly float[][][] s_params =
     [
-        [[0.862325f, 1.624835f, 0.767583f, 1.862321f]],
+        // One component is a plain Gaussian blob (no chirp). The published one-component fit has negative lobes worth 12% of its
+        // mass, which the highlight exponent amplifies into dark square halos around bright points; a positive kernel cannot.
+        [[0.862325f, 0f, 1f, 0f]],
         [[0.886528f, 5.268909f, 0.411259f, -0.548794f], [1.960518f, 1.558213f, 0.513282f, 4.56111f]],
         [[2.17649f, 5.043495f, 1.621035f, -2.105439f], [1.019306f, 9.027613f, -0.28086f, -0.162882f], [2.81511f, 1.597273f, -0.366471f, 10.300301f]],
         [[4.338459f, 1.553635f, -5.767909f, 46.164397f], [3.839993f, 4.693183f, 9.795391f, -15.227561f], [2.79188f, 8.178137f, -3.048324f, 0.302959f], [1.34219f, 12.328289f, 0.010001f, 0.24465f]],
