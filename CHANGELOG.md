@@ -4,11 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.11.8] - 2026-12-07
+
+The library is the same as 1.11.7, which was tagged but never published to NuGet: its release build stopped on a test whose time limit the build machine could not meet. 1.11.8 carries the 1.11.7 fix below.
+
 ### Fixed
 
+- `BokehBlur(components: 1)` no longer draws dark square halos around bright points (from 1.11.7, below).
 - Tests: robustness tests no longer fail on slow machines; their time limits became work budgets.
 
-## [1.11.7] - 2026-12-07
+## [1.11.7] - 2026-12-07 (not published)
 
 ### Fixed
 
@@ -384,7 +389,8 @@ First release, published on NuGet as `RecursiveAI.OneImage` (namespace `OneImage
 - Depends only on the .NET base class library; NativeAOT- and trim-compatible.
 - Documentation: a guide, a migration guide from ImageSharp and System.Drawing, a comparison with other libraries, and a [performance page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.0.0/docs/performance.md) with the benchmark method and every loss.
 
-[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.7...HEAD
+[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.8...HEAD
+[1.11.8]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.6...v1.11.8
 [1.11.7]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.6...v1.11.7
 [1.11.6]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.5...v1.11.6
 [1.11.5]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.4...v1.11.5
