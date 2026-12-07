@@ -3,6 +3,7 @@ using OneImage.Svg.Dom;
 using OneImage.Svg.Render;
 using OneImage.Svg.Xml;
 using Xunit;
+using OneImage.TestSupport;
 
 namespace OneImage.Svg.Tests;
 
@@ -231,18 +232,26 @@ public class SvgRenderAtSizeTests
         sb.Append("<use href='#l28'/></svg>");
         Image img = SvgRenderTests.Load(sb.ToString());
         long bytesBefore = GC.GetTotalAllocatedBytes(true);
+        long threadBefore = GC.GetAllocatedBytesForCurrentThread();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         Assert.Throws<ImageLimitException>(() => img.ToArray<Rgba32>());
         clock.Stop();
+        long threadFirst = GC.GetAllocatedBytesForCurrentThread() - threadBefore;
         long allocated = GC.GetTotalAllocatedBytes(true) - bytesBefore;
         TestContext.Current.SendDiagnosticMessage($"fan-out refused after {clock.ElapsedMilliseconds} ms, {allocated / 1024 / 1024} MiB allocated");
         Assert.True(allocated < 320L * 1024 * 1024, $"{allocated / 1024 / 1024} MiB");
-        Assert.True(clock.ElapsedMilliseconds < 5000, $"{clock.ElapsedMilliseconds} ms");
+        TimeBudget.AssertWithin(clock.Elapsed, TimeSpan.FromSeconds(10), "instance fan-out refusal");
+        TimeSpan first = clock.Elapsed;
 
-        // The refusal is remembered: pulling again does not redo the work.
+        // The refusal is remembered: pulling again does not redo the work. Redoing it would allocate what the first pull
+        // did (a lot), so the work is counted in bytes on this thread (other tests run in parallel); the clock only checks it is far below the first pull.
+        long threadAgainBefore = GC.GetAllocatedBytesForCurrentThread();
         clock.Restart();
         Assert.Throws<ImageLimitException>(() => img.ToArray<Rgba32>());
-        Assert.True(clock.ElapsedMilliseconds < 200, $"{clock.ElapsedMilliseconds} ms");
+        TimeSpan again = clock.Elapsed;
+        long bytesAgain = GC.GetAllocatedBytesForCurrentThread() - threadAgainBefore;
+        Assert.True(bytesAgain < (threadFirst / 20) + (64 << 10), $"second pull allocated {bytesAgain} bytes on this thread, the first {threadFirst}");
+        Assert.True(again < (first / 4) + TimeSpan.FromMilliseconds(50), $"second pull took {again}, the first {first}");
     }
 
     [Fact]

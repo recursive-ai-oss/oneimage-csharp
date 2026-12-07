@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using OneImage.TestSupport;
 using OneImage.Text.Fonts;
 using OneImage.Text.Layout;
 
@@ -126,10 +127,9 @@ public class ShapingLimitsTests
         // 200,000 characters with ligature and mark lookups must not behave quadratically on the glyph buffer.
         var o = new TextOptions(TestFonts.ShapingFonts.Get("Noto Sans").CreateFont(14));
         string text = string.Concat(Enumerable.Repeat("office fluffy e\u0301 \u03B1\u0301 ", 8000));
-        var sw = Stopwatch.StartNew();
-        TextLayout layout = TextLayout.Create(text, o);
-        sw.Stop();
-        TestReport.Line($"SHAPE {text.Length} chars: {sw.ElapsedMilliseconds} ms, {layout.Glyphs.Count} glyphs");
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(20), $"took {sw.Elapsed}");
+        string eighth = string.Concat(Enumerable.Repeat("office fluffy e\u0301 \u03B1\u0301 ", 1000));
+        TextLayout? layout = null;
+        TimeBudget.AssertLinear(() => TextLayout.Create(eighth, o), () => layout = TextLayout.Create(text, o), 8, "glyph buffer");
+        TestReport.Line($"SHAPE {text.Length} chars: {layout!.Glyphs.Count} glyphs");
     }
 }

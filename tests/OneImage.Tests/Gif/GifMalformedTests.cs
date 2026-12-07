@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using ImageMagick;
 using OneImage.Tests.Gif;
+using OneImage.TestSupport;
 
 namespace OneImage.Tests.Gif;
 
@@ -145,7 +146,7 @@ public class GifMalformedTests
         var sw = Stopwatch.StartNew();
         Image img = Load(gif);
         Assert.Equal(16, img.Width);
-        Assert.True(sw.ElapsedMilliseconds < 3000);
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(3), "huge frame rectangle");
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System.Text;
 using OneImage.Svg;
+using OneImage.TestSupport;
 
 namespace OneImage.Svg.Tests;
 
@@ -209,7 +210,7 @@ public class SvgCssTests
         var options = new LoadOptions { Configuration = new ImageConfiguration().Add(format) };
         var clock = System.Diagnostics.Stopwatch.StartNew();
         Assert.Throws<ImageLimitException>(() => Image.Load(Encoding.UTF8.GetBytes(sb.ToString()), options).ToArray<Rgba32>());
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed}");
+        TimeBudget.AssertWithin(clock.Elapsed, TimeSpan.FromSeconds(5), "CSS match step limit");
     }
 
     [Fact]

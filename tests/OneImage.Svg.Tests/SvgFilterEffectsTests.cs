@@ -4,6 +4,7 @@ using OneImage.Svg.Dom;
 using OneImage.Svg.Render;
 using OneImage.Svg.Xml;
 using Xunit;
+using OneImage.TestSupport;
 
 namespace OneImage.Svg.Tests;
 
@@ -86,7 +87,7 @@ public class SvgFilterEffectsTests
         var sw = Stopwatch.StartNew();
         Rgba32[] px = Render($"<filter id='f' filterUnits='userSpaceOnUse' x='-1000000' y='-1000000' width='2000000' height='2000000'><feMorphology radius='1e9'/></filter>{Box} fill='blue' filter='url(#f)'/>");
         Assert.All(px, p => Assert.Equal(0, p.A));
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"took {sw.Elapsed}");
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(5), "huge morphology radius");
         Rgba32[] dil = Render($"<filter id='f' filterUnits='userSpaceOnUse' x='0' y='0' width='20' height='20'><feMorphology operator='dilate' radius='1e9'/></filter>{Box} fill='blue' filter='url(#f)'/>");
         Assert.All(dil, p => Assert.Equal(255, p.A)); // the region is filled by what the dilation spreads
     }
@@ -127,7 +128,7 @@ public class SvgFilterEffectsTests
         var sw = Stopwatch.StartNew();
         Rgba32[] px = Render("<filter id='f' x='0' y='0' width='1' height='1'><feTurbulence baseFrequency='0.1' numOctaves='2000000000'/></filter>" + $"{Box} fill='blue' filter='url(#f)'/>");
         Assert.Contains(px, p => p.A > 0);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"took {sw.Elapsed}");
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(5), "huge turbulence octaves");
     }
 
     [Fact]
@@ -247,7 +248,7 @@ public class SvgFilterEffectsTests
         Assert.All(px, p => Assert.Equal(0, p.A));
         px = Render($"<filter id='f' x='0' y='0' width='1' height='1'><feDiffuseLighting kernelUnitLength='1e9'><feDistantLight/></feDiffuseLighting></filter>{Box} fill='blue' filter='url(#f)'/>");
         Assert.Contains(px, p => p.A > 0);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"took {sw.Elapsed}");
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(5), "huge kernel order and lighting unit");
 
         // A 4096-cell kernel on a region of a few million pixels is more work than the limit allows and fails before computing.
         string kernel = string.Join(' ', Enumerable.Repeat("0.0002", 4096));

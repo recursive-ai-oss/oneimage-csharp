@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using OneImage.TestSupport;
 
 namespace OneImage.Tests;
 
@@ -45,24 +46,65 @@ public class MetadataRobustnessTests
         }
     }
 
+    // Same work as an untouched profile, but a different byte string, so the transform cache cannot answer it: the profile ID
+    // field (header bytes 84..99) is not interpreted, so changing it leaves what the parser and transform builder do unchanged.
+    private static byte[] Uncached(byte[] seed, int variant)
+    {
+        byte[] copy = (byte[])seed.Clone();
+        BinaryPrimitives.WriteInt32BigEndian(copy.AsSpan(84), 0x5EED0000 + variant);
+        return copy;
+    }
+
     [Fact]
     public void MutatedAndTruncatedIccGivesOnlyTypedErrors()
     {
+        // No case may cost more than a large multiple of what the heaviest intact profile costs in this same process.
+        // That is what a hang or a superlinear blow-up in the parser or the transform builder looks like, and it does not
+        // depend on how fast the machine is. The whole-test wall clock is only a backstop against a case that never returns.
+        byte[][] seeds = IccSeeds();
+        double baseline = 0;
+        for (int s = 0; s < seeds.Length; s++)
+        {
+            Exercise(Uncached(seeds[s], 0)); // warm-up: JIT and first-use costs
+            double best = double.MaxValue;
+            for (int variant = 1; variant <= 2; variant++)
+            {
+                byte[] intact = Uncached(seeds[s], variant);
+                long t0 = Stopwatch.GetTimestamp();
+                Exercise(intact);
+                best = Math.Min(best, Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+            }
+
+            baseline = Math.Max(baseline, best);
+        }
+
+        // 50x the heaviest intact profile, plus a second for scheduler stalls and garbage collections on a busy machine.
+        double caseLimitMs = (50 * baseline) + 1000;
+        double slowest = 0;
         var rnd = new Random(12345);
-        var sw = Stopwatch.StartNew();
+        var total = Stopwatch.StartNew();
         int cases = 0;
-        foreach (byte[] seed in IccSeeds())
+
+        void Run(byte[] data)
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            Exercise(data);
+            double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+            slowest = Math.Max(slowest, ms);
+            cases++;
+            Assert.True(ms <= caseLimitMs, $"case {cases} ({data.Length} bytes) took {ms:F0} ms; an intact profile takes {baseline:F0} ms, limit {caseLimitMs:F0} ms");
+        }
+
+        foreach (byte[] seed in seeds)
         {
             for (int len = 0; len < Math.Min(seed.Length, 400); len += 7)
             {
-                Exercise(seed.AsSpan(0, len).ToArray());
-                cases++;
+                Run(seed.AsSpan(0, len).ToArray());
             }
 
             for (int i = 0; i < 25; i++)
             {
-                Exercise(seed.AsSpan(0, rnd.Next(seed.Length)).ToArray());
-                cases++;
+                Run(seed.AsSpan(0, rnd.Next(seed.Length)).ToArray());
             }
 
             // Byte flips: the header and tag table get a third of the damage, the rest is spread over the data.
@@ -76,12 +118,12 @@ public class MetadataRobustnessTests
                     m[pos] = (byte)rnd.Next(256);
                 }
 
-                Exercise(m);
-                cases++;
+                Run(m);
             }
         }
 
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(90), $"{cases} cases took {sw.Elapsed}");
+        TestContext.Current.SendDiagnosticMessage($"icc mutation: {cases} cases, intact profile {baseline:F1} ms, slowest case {slowest:F1} ms, total {total.Elapsed.TotalSeconds:F1} s");
+        Assert.True(total.Elapsed < TimeBudget.Backstop, $"{cases} cases took {total.Elapsed}");
     }
 
     [Fact]

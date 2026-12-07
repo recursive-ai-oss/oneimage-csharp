@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using OneImage.Text.Fonts;
+using OneImage.TestSupport;
 
 namespace OneImage.Text.Tests;
 
@@ -45,7 +46,7 @@ public class HintingTests
             Assert.Equal(before, y);
         }
 
-        Assert.True(sw.ElapsedMilliseconds < 2000, $"took {sw.ElapsedMilliseconds} ms");
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(2), "hinting program");
     }
 
     private static readonly byte[] Nop = [0x00];
@@ -106,7 +107,7 @@ public class HintingTests
         byte[] fpgm = [0xB0, 0x00, 0x2C, 0xB0, 0x01, 0x20, 0xB8, 0xFF, 0xFF, 0x17, 0x21, 0x2D];
         var sw = Stopwatch.StartNew();
         TrueTypeHinter? h = Hinter(fpgm, [0xB8, 0xFF, 0xFF, 0xB0, 0x00, 0x2A]);
-        Assert.True(sw.ElapsedMilliseconds < 3000);
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(3), "large loop count");
         _ = h;
     }
 
@@ -177,7 +178,7 @@ public class HintingTests
                 Assert.Equal(good.GetOutline(g).Coords, bad.GetHintedOutline(g, 12f).Coords);
             }
 
-            Assert.True(sw.ElapsedMilliseconds < 3000, $"{table}: {sw.ElapsedMilliseconds} ms");
+            TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(3), $"looping {table} table");
         }
     }
 

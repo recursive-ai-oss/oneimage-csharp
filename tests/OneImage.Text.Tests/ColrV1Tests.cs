@@ -1,6 +1,7 @@
 using System.Text;
 using OneImage.Text.Fonts;
 using SkiaSharp;
+using OneImage.TestSupport;
 
 namespace OneImage.Text.Tests;
 
@@ -152,7 +153,7 @@ public class ColrV1Tests
         var sw = System.Diagnostics.Stopwatch.StartNew();
         using var c = new Canvas(100, 100, PixelFormat.Rgba8);
         c.DrawText("\U000F1100\U000F1101", o, new Rgba32(0, 0, 0, 255));
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5));
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(5), "COLR v1 cycle draw");
         var face = TestFonts.Face(File);
         Assert.Null(face.Color!.GetProgram(face.GetGlyphIndex(0xF1100)));
         Assert.True(face.Color.HasPaintGraph(face.GetGlyphIndex(0xF1100)));
@@ -241,7 +242,7 @@ public class ColrV1Tests
         });
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Assert.Null(face.Color!.GetProgram(face.GetGlyphIndex(0xF0100)));
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2));
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(2), "COLR v1 cyclic program");
     }
 
     [Fact]

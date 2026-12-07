@@ -1,5 +1,6 @@
 using System.Numerics;
 using OneImage.Drawing;
+using OneImage.TestSupport;
 using Xunit;
 using Path = OneImage.Drawing.Path;
 
@@ -461,7 +462,7 @@ public class BooleanTests
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Path u = PathBoolean.UnionAll(circles);
-        Assert.True(sw.ElapsedMilliseconds < 5000, $"{sw.ElapsedMilliseconds} ms");
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(5), "union of 400 circles");
         Assert.False(u.IsEmpty);
         // Union area is at most the sum and at least the biggest circle.
         double sum = circles.Sum(Area);

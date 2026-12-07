@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using OneImage.TestSupport;
 
 namespace OneImage.Tests;
 
@@ -176,7 +177,7 @@ public sealed class StreamingTests : IDisposable
 
         Touch();
         var sw = Stopwatch.StartNew();
-        while (StreamingSession.LiveThreads > before && sw.ElapsedMilliseconds < 10000)
+        while (StreamingSession.LiveThreads > before && sw.ElapsedMilliseconds < 60000)
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();

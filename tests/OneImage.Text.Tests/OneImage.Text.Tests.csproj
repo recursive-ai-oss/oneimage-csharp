@@ -51,4 +51,8 @@
     <ProjectReference Include="../../src/OneImage.Text/OneImage.Text.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/TimeBudget.cs" Link="TimeBudget.cs" />
+  </ItemGroup>
+
 </Project>

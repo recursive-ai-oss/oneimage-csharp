@@ -7,6 +7,7 @@ using Pen = OneImage.Drawing.Pen;
 using RefDeco = SixLabors.Fonts.TextDecorations;
 using RefFont = SixLabors.Fonts.Font;
 using RefMeasurer = SixLabors.Fonts.TextMeasurer;
+using OneImage.TestSupport;
 
 namespace OneImage.Text.Tests;
 
@@ -520,7 +521,7 @@ public class RichTextTests
         sw.Stop();
         TestReport.Line($"RICH 16384 overlapping runs over 200k chars: {sw.ElapsedMilliseconds} ms");
         Assert.Equal(1, m.LineCount);
-        Assert.True(sw.ElapsedMilliseconds < 5000, $"{sw.ElapsedMilliseconds} ms");
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(5), "16384 overlapping runs");
     }
 
     [Fact]

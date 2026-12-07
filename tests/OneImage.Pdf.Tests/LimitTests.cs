@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using OneImage.TestSupport;
 
 namespace OneImage.Pdf.Tests;
 
@@ -40,7 +41,7 @@ public class LimitTests
         var sw = Stopwatch.StartNew();
         Assert.Throws<ImageLimitException>(() => RenderTests.Load(pdf).ToArray<Rgba32>());
 
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"took {sw.Elapsed}");
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(5), "100000-filter chain");
         Assert.True(Allocated() - before < 256L << 20);
     }
 

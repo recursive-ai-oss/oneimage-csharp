@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Buffers.Binary;
 using OneImage.Text.Fonts;
+using OneImage.TestSupport;
 
 namespace OneImage.Text.Tests;
 
@@ -234,7 +235,7 @@ public class HintingRobustnessTests
         FontFace face = Face(Loop, 500);
         var sw = Stopwatch.StartNew();
         Assert.Equal(face.GetOutline(2).Coords, face.GetHintedOutline(2, 12f).Coords);
-        Assert.True(sw.ElapsedMilliseconds < 5000, $"{sw.ElapsedMilliseconds} ms");
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(5), "500 hostile components");
     }
 
     // ---- fuzz seeds ----

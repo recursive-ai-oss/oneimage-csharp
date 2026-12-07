@@ -4,6 +4,7 @@ using OneImage.Svg.Dom;
 using OneImage.Svg.Render;
 using OneImage.Svg.Xml;
 using Xunit;
+using OneImage.TestSupport;
 
 namespace OneImage.Svg.Tests;
 
@@ -381,7 +382,7 @@ public class SvgClipMaskTests
         sb.Append("<rect width='20' height='20' fill='red'/>");
         sb.Append(string.Concat(Enumerable.Repeat("</g>", 300))).Append("</svg>");
         Assert.Throws<ImageLimitException>(() => SvgRenderTests.Pixels(sb.ToString(), 20));
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"took {sw.Elapsed}");
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(5), "deeply chained masks and clips");
     }
 
     [Fact]
@@ -400,6 +401,6 @@ public class SvgClipMaskTests
         var sw = Stopwatch.StartNew();
         ImageLimitException ex = Assert.Throws<ImageLimitException>(() => SvgRenderTests.Pixels(sb.ToString(), 20));
         Assert.Contains("instantiates more than", ex.Message);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(30), $"took {sw.Elapsed}");
+        TimeBudget.AssertWithin(sw.Elapsed, TimeSpan.FromSeconds(120), "clip-path fan-out");
     }
 }

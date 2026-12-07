@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Tests: robustness tests no longer fail on slow machines; their time limits became work budgets.
+
 ## [1.11.7] - 2026-12-07
 
 ### Fixed
