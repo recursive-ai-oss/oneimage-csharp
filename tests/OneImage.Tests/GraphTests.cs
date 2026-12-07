@@ -74,10 +74,8 @@ public class GraphTests
     {
         // Images dropped by earlier tests give their cached tiles back from a finalizer; let that finish first so it cannot
         // move the counters in the middle of this test.
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-        long outstanding = Tile.RentedCount - Tile.ReturnedCount;
+        TileCounts.Isolate();
+        long outstanding = TileCounts.Outstanding;
         var cache = new TileCache(1L << 30);
         var src = new PatternNode(500, 500);
         byte[] buf = new byte[500 * 500 * 4];
@@ -86,7 +84,8 @@ public class GraphTests
         Assert.Equal(16, src.Computed);
         Assert.Equal(16, cache.Count);
         cache.Clear();
-        Assert.Equal(outstanding, Tile.RentedCount - Tile.ReturnedCount);
+        TileCounts.Settle();
+        Assert.Equal(outstanding, TileCounts.Outstanding);
     }
 
     [Fact]
@@ -193,6 +192,9 @@ public class GraphCountTests
     [Fact]
     public void CropNeverComputesTilesOutsideTheCrop()
     {
+        // Source tiles that two output tiles share are computed once only if the shared cache still holds them; empty it so
+        // tiles of earlier tests cannot push them out.
+        TileCounts.Isolate();
         var src = new PatternNode(10000, 10000);
         Image cropped = Image.FromNode(src).Crop(1000, 1000, 300, 300);
         Rgba32[] px = cropped.ToArray<Rgba32>();

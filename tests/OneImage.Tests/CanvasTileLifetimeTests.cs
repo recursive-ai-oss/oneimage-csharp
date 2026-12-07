@@ -13,14 +13,7 @@ public class CanvasTileLifetimeTests
 
     private static long Outstanding => Tile.RentedCount - Tile.ReturnedCount;
 
-    private static void Settle()
-    {
-        for (int i = 0; i < 3; i++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-    }
+    private static void Settle() => TileCounts.Settle();
 
     private static Canvas Filled(byte v)
     {

@@ -70,34 +70,42 @@ public class CanvasSnapshotDrawTests
     [Fact]
     public void DrawingWithoutSnapshotsKeepsTilesAndRentalsSteady()
     {
+        // The counters are process-wide: tiles dropped by earlier tests come back from finalizers at unpredictable moments. Start
+        // from a settled process and settle again before reading, so the difference is this test's own drawing and nothing else.
+        TileCounts.Isolate();
         using Canvas c = NewCanvas();
         for (int step = 0; step < Steps; step++)
         {
             Draw(c, step);
         }
 
+        TileCounts.Settle();
         int canvasTiles = c.AllocatedTiles;
         long cache = TileCache.Global.Bytes;
-        long outstanding = Tile.RentedCount - Tile.ReturnedCount;
+        long outstanding = TileCounts.Outstanding;
         for (int step = 0; step < 10 * Steps; step++)
         {
             Draw(c, step);
         }
 
+        TileCounts.Settle();
+
         // Every replaced tile came back to the pool and the one-shot graphs left nothing in the shared cache.
         Assert.Equal(canvasTiles, c.AllocatedTiles);
-        Assert.Equal(outstanding, Tile.RentedCount - Tile.ReturnedCount);
+        Assert.Equal(outstanding, TileCounts.Outstanding);
         Assert.Equal(cache, TileCache.Global.Bytes);
     }
 
     [Fact]
     public void LinearFillAfterSnapshotLeavesNothingInTheCache()
     {
+        TileCounts.Isolate();
         using Canvas c = NewCanvas();
         long cache = TileCache.Global.Bytes;
         Image before = c.Snapshot();
         Rgba32[] expected = before.ToArray<Rgba32>();
         c.Fill(Brush.Solid(Blue), Path.Circle(200, 150, 120), linear: true);
+        TileCounts.Settle();
         Assert.Equal(cache, TileCache.Global.Bytes);
         Assert.Equal(expected, before.ToArray<Rgba32>());
         Assert.NotEqual(expected, c.Snapshot().ToArray<Rgba32>());

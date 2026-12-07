@@ -15,6 +15,48 @@ public sealed class MemoryMeasurement
 }
 
 /// <summary>
+/// Brings the process-wide tile counters and caches to rest, so a test can read them before and after its own work and see only that work.
+/// Tiles that earlier tests dropped come back from finalizers, decode threads of earlier reads may still be returning buffers, and the
+/// shared cache holds tiles of earlier tests (which also decides what a later test finds evicted). The tests using it run in the
+/// non-parallel measurement collection, so nothing else is running while they measure.
+/// </summary>
+internal static class TileCounts
+{
+    /// <summary>Gets the number of tiles rented and not yet returned.</summary>
+    public static long Outstanding => Tile.RentedCount - Tile.ReturnedCount;
+
+    /// <summary>Waits for background decode threads to finish and for dropped tables and images to give their tiles back.</summary>
+    public static void Settle()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            WaitForDecodeThreads();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+    }
+
+    /// <summary>Settles, then empties the shared tile caches, so what a test computes is all that is in them and nothing it needs is evicted by another test's tiles.</summary>
+    public static void Isolate()
+    {
+        Settle();
+        TileCache.Global.Clear();
+        TileCache.Streaming.Clear();
+        Settle();
+    }
+
+    /// <summary>Waits (bounded) until no streaming decode thread is alive.</summary>
+    public static void WaitForDecodeThreads()
+    {
+        var clock = Stopwatch.StartNew();
+        while (StreamingSession.LiveThreads > 0 && clock.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            Thread.Sleep(5);
+        }
+    }
+}
+
+/// <summary>
 /// Reads the managed heap for the streaming-memory tests in a way that does not depend on when the runtime happens to collect.
 /// <see cref="GC.GetTotalMemory(bool)"/> without a collection also counts garbage that has not been collected yet, and how much
 /// of that piles up depends on the runtime's adaptive allocation budget, which grows with the allocation history of the whole
@@ -42,6 +84,7 @@ internal static class LiveHeap
     /// <returns>Surviving bytes.</returns>
     public static long Survivors()
     {
+        TileCounts.WaitForDecodeThreads();
         GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
         GC.WaitForPendingFinalizers();
         GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);

@@ -12,6 +12,7 @@ The library is the same as 1.11.7, which was tagged but never published to NuGet
 
 - `BokehBlur(components: 1)` no longer draws dark square halos around bright points (from 1.11.7, below).
 - Tests: robustness tests no longer fail on slow machines; their time limits became work budgets.
+- Tests: pool and cache count checks measure only their own work.
 
 ## [1.11.7] - 2026-12-07 (not published)
 

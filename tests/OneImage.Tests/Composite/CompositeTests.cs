@@ -3,6 +3,7 @@ using Xunit;
 
 namespace OneImage.Tests.Composite;
 
+[Collection(MemoryMeasurement.Name)]
 public class CompositeTests
 {
     private static Rgb24[] RandomRgb(int w, int h, int seed)
@@ -190,6 +191,7 @@ public class CompositeTests
     [Fact]
     public void OnlyTilesTheOverlayTouchesAreComputed()
     {
+        TileCounts.Isolate();
         var baseNode = new PatternNode(3000, 2000);
         var overNode = new PatternNode(300, 300);
         Image img = Image.FromNode(baseNode).Composite(Image.FromNode(overNode), 500, 500);

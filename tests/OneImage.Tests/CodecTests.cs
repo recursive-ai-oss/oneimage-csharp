@@ -132,6 +132,7 @@ public sealed class CodecTests : IDisposable
         foreach (bool decoderChecks in new[] { true, false })
         {
             var raw = new RawFormat(checkLimitsInDecoder: decoderChecks);
+            TileCounts.Settle();
             long rented = Tile.RentedCount;
             Assert.Throws<ImageLimitException>(() => Image.Load(RawFormat.HeaderOnly(60000, 60000), Opts(raw)));
             Assert.Throws<ImageLimitException>(() => Image.Load(RawFormat.HeaderOnly(70000, 2), Opts(raw)));

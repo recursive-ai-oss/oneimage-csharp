@@ -3,6 +3,7 @@ using Xunit;
 
 namespace OneImage.Tests.Resample;
 
+[Collection(MemoryMeasurement.Name)]
 public class ResampleBehaviorTests
 {
     private static Image Solid(int w, int h, Rgba32 c)
@@ -446,6 +447,7 @@ public class ResampleBehaviorTests
     [InlineData(500, 500, 1100, 900)]
     public void OutputTileReadsOnlyItsInputRegionPlusMargin(int sw, int sh, int dw, int dh)
     {
+        TileCounts.Isolate();
         var src = new RawBytesNode(new byte[sw * sh * 4], sw, sh, PixelFormat.Rgba8, cacheable: false);
         Image img = Image.FromNode(src).Resize(dw, dh, Fit.Stretch);
         Node node = img.Frames[0].Node;
@@ -469,6 +471,7 @@ public class ResampleBehaviorTests
     [Fact]
     public void CropAfterResizeComputesOnlyWhatItNeeds()
     {
+        TileCounts.Isolate();
         var src = new RawBytesNode(new byte[4000 * 3000 * 4], 4000, 3000, PixelFormat.Rgba8, cacheable: false);
         Image img = Image.FromNode(src).Resize(1000, 750, Fit.Stretch).Crop(0, 0, 100, 100);
         img.CopyPixelsTo<Rgba32>(new Rgba32[100 * 100], new ImageRect(0, 0, 100, 100), maxDegree: 1);

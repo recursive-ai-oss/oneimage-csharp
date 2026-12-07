@@ -3,6 +3,7 @@ using static OneImage.Tests.Tone.ToneUtil;
 
 namespace OneImage.Tests.Tone;
 
+[Collection(MemoryMeasurement.Name)]
 public class ToneFusionTests
 {
     private static readonly Func<Image, Image>[] LutChain =
@@ -65,6 +66,7 @@ public class ToneFusionTests
     [Fact]
     public void FiveOpChainIsOnePassOverTheSource()
     {
+        TileCounts.Isolate();
         var src = new PatternNode(700, 500);
         Image chain = Fused(Image.FromNode(src), LutChain);
         Node node = chain.Frames[0].Node;
@@ -331,6 +333,7 @@ public class ToneFusionTests
     [Fact]
     public void StreamsOverATallImageWithoutMaterializingIt()
     {
+        TileCounts.Isolate();
         var src = new PatternNode(300, 2000);
         Image img = Fused(Image.FromNode(src), LutChain);
         Rgba32[] part = new Rgba32[300 * 10];

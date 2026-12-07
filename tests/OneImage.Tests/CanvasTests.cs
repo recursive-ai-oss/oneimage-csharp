@@ -140,6 +140,7 @@ public class CanvasTests
     [Fact]
     public void OverLimitCanvasIsRejectedBeforeAllocation()
     {
+        TileCounts.Settle();
         long before = Tile.RentedCount;
         Assert.Throws<ImageLimitException>(() => new Canvas(70000, 10, PixelFormat.Gray8));
         Assert.Throws<ImageLimitException>(() => new Canvas(20000, 20000, PixelFormat.Gray8));
@@ -152,17 +153,15 @@ public class CanvasTests
     {
         // Images dropped by earlier tests give their cached tiles back from a finalizer; let that finish first so it cannot
         // move the counters in the middle of this test.
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-        long outstanding = Tile.RentedCount - Tile.ReturnedCount;
+        TileCounts.Isolate();
+        long outstanding = TileCounts.Outstanding;
         var canvas = new Canvas(300, 300, PixelFormat.Rgba8);
         canvas.CopyFrom<Rgba32>(new Rgba32[300 * 300], new ImageRect(0, 0, 300, 300));
         Assert.Equal(9, canvas.AllocatedTiles);
-        Assert.Equal(outstanding + 9, Tile.RentedCount - Tile.ReturnedCount);
+        Assert.Equal(outstanding + 9, TileCounts.Outstanding);
         canvas.Dispose();
         canvas.Dispose();
-        Assert.Equal(outstanding, Tile.RentedCount - Tile.ReturnedCount);
+        Assert.Equal(outstanding, TileCounts.Outstanding);
         Assert.Throws<ObjectDisposedException>(() => canvas.Snapshot());
 
         static void Forget()
@@ -193,6 +192,7 @@ public class CanvasTests
     {
         using var canvas = new Canvas(1000, 1000, PixelFormat.Rgba8);
         canvas.CopyFrom<Rgba32>(new Rgba32[1000 * 1000], new ImageRect(0, 0, 1000, 1000));
+        TileCounts.Settle();
         long rented = Tile.RentedCount;
         long copied = Tile.CopyCount;
         Image s1 = canvas.Snapshot();
@@ -252,6 +252,7 @@ public class CanvasTests
     [Fact]
     public void ToCanvasComputesTilesOnFirstTouch()
     {
+        TileCounts.Isolate();
         var src = new PatternNode(1000, 1000);
         Image img = Image.FromNode(src);
         using Canvas canvas = img.ToCanvas();
