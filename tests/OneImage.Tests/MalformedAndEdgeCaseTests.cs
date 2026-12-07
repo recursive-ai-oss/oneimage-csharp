@@ -3,10 +3,10 @@ using OneImage.Tests.Png;
 
 namespace OneImage.Tests;
 
-/// <summary>Behaviors pinned by the oneimage-kit conformance suite: EXIF orientation carry-through, 16-bit gray+alpha, and malformed containers.</summary>
-public class KitFixTests
+/// <summary>Pinned behaviors: EXIF orientation carry-through, 16-bit gray+alpha, and malformed containers.</summary>
+public class MalformedAndEdgeCaseTests
 {
-    private static byte[] Data(string name) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "testdata", "kitfix", name));
+    private static byte[] Data(string name) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "testdata", "edgecases", name));
 
     private static byte[] ExifWithOrientation(ushort type, int orientation)
     {

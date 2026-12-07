@@ -5,7 +5,7 @@ namespace OneImage.Svg.Tests;
 
 /// <summary>Bounding boxes of invisible content, images with clip paths, and filter subregions in object bounding box units.</summary>
 [Collection(SvgSerial.Name)]
-public class SvgKitRegressionTests
+public class SvgRegressionTests
 {
     private const string Ns = SvgRenderTests.Ns;
 
