@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-13
+
 ### Added
 
 - `RecursiveAI.OneImage`, `RecursiveAI.OneImage.Psd` and `RecursiveAI.OneImage.Web` target `net8.0` as well as `net10.0`. Output is the same on both. The Text, Svg, Metafile and Pdf packages stay `net10.0` only for now; see `docs/frameworks.md`.
@@ -394,7 +396,8 @@ First release, published on NuGet as `RecursiveAI.OneImage` (namespace `OneImage
 - Depends only on the .NET base class library; NativeAOT- and trim-compatible.
 - Documentation: a guide, a migration guide from ImageSharp and System.Drawing, a comparison with other libraries, and a [performance page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.0.0/docs/performance.md) with the benchmark method and every loss.
 
-[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.8...HEAD
+[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.8...v1.12.0
 [1.11.8]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.6...v1.11.8
 [1.11.7]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.6...v1.11.7
 [1.11.6]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.5...v1.11.6
