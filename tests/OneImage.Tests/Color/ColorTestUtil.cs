@@ -16,7 +16,7 @@ internal static class ColorTestUtil
     {
         string map = srcModel == ColorModel.Cmyk ? "CMYK" : srcModel == ColorModel.Gray ? "I" : "RGB";
         var settings = new PixelReadSettings((uint)width, (uint)height, StorageType.Char, map);
-        using var img = new MagickImage(pixels, settings);
+        using var img = MagickPixels.Create(pixels, settings);
         if (srcModel == ColorModel.Cmyk)
         {
             img.ColorSpace = ColorSpace.CMYK;

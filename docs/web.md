@@ -1,6 +1,6 @@
 # OneImage.Web: image processing for ASP.NET Core
 
-`RecursiveAI.OneImage.Web` resizes, crops, converts and recompresses images on request, driven by URL commands, and caches the results on disk. It is built on the OneImage library, so a thumbnail of a 24 MP JPEG is decoded at reduced size rather than in full. It is a separate package: the core `RecursiveAI.OneImage` package stays free of ASP.NET Core. Target framework `net10.0`; no reflection, trimmable and NativeAOT-compatible (Razor tag helpers aside, which Razor itself does not support under AOT).
+`RecursiveAI.OneImage.Web` resizes, crops, converts and recompresses images on request, driven by URL commands, and caches the results on disk. It is built on the OneImage library, so a thumbnail of a 24 MP JPEG is decoded at reduced size rather than in full. It is a separate package: the core `RecursiveAI.OneImage` package stays free of ASP.NET Core. Target frameworks `net8.0` and `net10.0`; no reflection, trimmable and NativeAOT-compatible (Razor tag helpers aside, which Razor itself does not support under AOT).
 
 Contents: [quick start](#quick-start) · [commands](#commands) · [ImageSharp.Web compatibility](#imagesharpweb-compatibility) · [security defaults](#security-defaults) · [signed URLs](#signed-urls) · [caching](#caching-and-conditional-requests) · [providers](#providers) · [hooks](#hooks) · [how it works](#how-it-works) · [errors](#status-codes)
 

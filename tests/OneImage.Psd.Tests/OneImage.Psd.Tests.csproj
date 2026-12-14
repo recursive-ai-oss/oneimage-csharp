@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <!-- Both framework properties are set on purpose: the shared default of net10.0 is cleared so the project multi-targets. -->
+    <TargetFramework />
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <RootNamespace>$(LibName).Psd.Tests</RootNamespace>
     <IsPackable>false</IsPackable>

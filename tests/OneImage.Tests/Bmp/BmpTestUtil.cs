@@ -40,7 +40,7 @@ internal static class BmpTestUtil
 
     public static byte[] MagickWrite(byte[] rgba, int w, int h, MagickFormat format, Action<MagickImage>? tweak = null)
     {
-        using var img = new MagickImage(rgba, new PixelReadSettings((uint)w, (uint)h, StorageType.Char, PixelMapping.RGBA));
+        using var img = MagickPixels.Create(rgba, new PixelReadSettings((uint)w, (uint)h, StorageType.Char, PixelMapping.RGBA));
         tweak?.Invoke(img);
         img.Format = format;
         return img.ToByteArray();

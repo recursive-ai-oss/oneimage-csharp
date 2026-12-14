@@ -367,7 +367,7 @@ public sealed class TiffEncodeTests
                             const int w = 197;
                             const int h = 131;
                             byte[] raw = RandomRgb(w, h, ch, ch);
-                            using var img = new MagickImage(raw, new PixelReadSettings(w, h, StorageType.Char, map));
+                            using var img = MagickPixels.Create(raw, new PixelReadSettings(w, h, StorageType.Char, map));
                             img.Format = big ? MagickFormat.Tiff64 : MagickFormat.Tiff;
                             img.Settings.Compression = comp;
                             img.Settings.SetDefine("tiff:endian", endian);
@@ -423,7 +423,7 @@ public sealed class TiffEncodeTests
         {
             int w = 40 + (i * 13);
             int h = 30 + (i * 7);
-            coll.Add(new MagickImage(RandomRgb(w, h, 3, i), new PixelReadSettings((uint)w, (uint)h, StorageType.Char, PixelMapping.RGB)));
+            coll.Add(MagickPixels.Create(RandomRgb(w, h, 3, i), new PixelReadSettings((uint)w, (uint)h, StorageType.Char, PixelMapping.RGB)));
         }
 
         using var ms = new MemoryStream();

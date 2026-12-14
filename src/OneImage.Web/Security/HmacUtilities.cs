@@ -31,7 +31,7 @@ public static class HmacUtilities
             HmacAlgorithm.Sha512 => HMACSHA512.HashData(key, data),
             _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
         };
-        return Convert.ToHexStringLower(mac);
+        return FrameworkCompat.ToHexLower(mac);
     }
 
     /// <summary>Returns the text that is signed for a path and a raw query string.</summary>

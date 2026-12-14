@@ -122,7 +122,7 @@ public sealed class PhysicalFileSystemCache : IImageCache
         string tempMeta = basePath + "." + tag + ".mtmp";
         try
         {
-            await File.WriteAllBytesAsync(tempData, data, cancellationToken).ConfigureAwait(false);
+            await FrameworkCompat.WriteAllBytesAsync(tempData, data, cancellationToken).ConfigureAwait(false);
             await File.WriteAllTextAsync(tempMeta, Format(info), cancellationToken).ConfigureAwait(false);
             File.Move(tempData, basePath + ".img", overwrite: true);
             File.Move(tempMeta, basePath + ".meta", overwrite: true); // The record is written last: it is what makes the entry visible.

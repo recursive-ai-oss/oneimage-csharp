@@ -64,7 +64,7 @@ public class IcoTests
         using var coll = new MagickImageCollection();
         foreach (int size in new[] { 16, 24, 64, 256 })
         {
-            coll.Add(new MagickImage(Sprite(size, size, true), new PixelReadSettings((uint)size, (uint)size, StorageType.Char, PixelMapping.RGBA)));
+            coll.Add(MagickPixels.Create(Sprite(size, size, true), new PixelReadSettings((uint)size, (uint)size, StorageType.Char, PixelMapping.RGBA)));
         }
 
         byte[] file = coll.ToByteArray(MagickFormat.Ico);

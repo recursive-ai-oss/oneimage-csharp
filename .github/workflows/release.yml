@@ -81,6 +81,8 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
+          # The tests run on net8.0 and net10.0: the 10 SDK comes from global.json, the 8 runtime from here.
+          dotnet-version: 8.0.x
 
       - name: Restore
         run: dotnet restore OneImage.slnx

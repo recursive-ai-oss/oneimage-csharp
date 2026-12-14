@@ -8,7 +8,7 @@ files are read through bounds-checked managed code.
 
 [![NuGet](https://img.shields.io/nuget/v/RecursiveAI.OneImage)](https://www.nuget.org/packages/RecursiveAI.OneImage)
 [![CI](https://github.com/recursive-ai-oss/oneimage-csharp/actions/workflows/ci.yml/badge.svg)](https://github.com/recursive-ai-oss/oneimage-csharp/actions/workflows/ci.yml)
-[![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](#install)
+[![.NET 8 | 10](https://img.shields.io/badge/.NET-8.0%20%7C%2010.0-512BD4)](#install)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 
 How many times faster OneImage is than ImageSharp 3.1.12 on each
@@ -64,7 +64,7 @@ dotnet add package RecursiveAI.OneImage
 The package is `RecursiveAI.OneImage`; the namespace is `OneImage`
 (`using OneImage;`).
 
-Target framework `net10.0`. Moving from ImageSharp or System.Drawing?
+Target frameworks `net8.0` and `net10.0`. Moving from ImageSharp or System.Drawing?
 See the [migration guide](docs/migrating.md).
 
 ## Quick start

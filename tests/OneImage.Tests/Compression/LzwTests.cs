@@ -533,7 +533,7 @@ public class LzwTests
                 }
             }
 
-            using var img = new MagickImage(rgb, new PixelReadSettings((uint)w, (uint)h, StorageType.Char, PixelMapping.RGB));
+            using var img = MagickPixels.Create(rgb, new PixelReadSettings((uint)w, (uint)h, StorageType.Char, PixelMapping.RGB));
             img.Format = MagickFormat.Gif;
             var ms = new MemoryStream();
             img.Write(ms);
@@ -625,7 +625,7 @@ public class LzwTests
                 }
             }
 
-            using var img = new MagickImage(pixels, new PixelReadSettings((uint)w, (uint)h, StorageType.Char, "I"));
+            using var img = MagickPixels.Create(pixels, new PixelReadSettings((uint)w, (uint)h, StorageType.Char, "I"));
             img.ColorType = ColorType.Grayscale;
             img.Depth = 8;
             img.HasAlpha = false;

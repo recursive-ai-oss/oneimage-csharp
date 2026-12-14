@@ -98,8 +98,8 @@ Notes on the table:
   your license situation is fine and you rely on those, staying is
   reasonable. The [migration guide](migrating.md) shows the differences
   if you decide to move.
-- **You target a framework other than .NET 10.** OneImage runs on
-  `net10.0` only. The others support older frameworks.
+- **You target a framework other than .NET 8 or 10.** OneImage runs on
+  `net8.0` and `net10.0`. The others support older frameworks.
 - **You need ARM64 performance numbers or a long field record.** OneImage
   is checked for correctness on ARM64 but has no published ARM64
   timings, and it is new.

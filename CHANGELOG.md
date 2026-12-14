@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `RecursiveAI.OneImage`, `RecursiveAI.OneImage.Psd` and `RecursiveAI.OneImage.Web` target `net8.0` as well as `net10.0`. Output is the same on both. The Text, Svg, Metafile and Pdf packages stay `net10.0` only for now; see `docs/frameworks.md`.
+
 ## [1.11.8] - 2026-12-07
 
 The library is the same as 1.11.7, which was tagged but never published to NuGet: its release build stopped on a test whose time limit the build machine could not meet. 1.11.8 carries the 1.11.7 fix below.

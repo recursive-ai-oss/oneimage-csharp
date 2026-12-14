@@ -26,6 +26,6 @@ public class Jbig2PdfStreamTests
 
         Assert.Equal(width, page.Width);
         Assert.Equal(height, page.Height);
-        Assert.Equal(sha256, Convert.ToHexStringLower(SHA256.HashData(page.Data)));
+        Assert.Equal(sha256, Convert.ToHexString(SHA256.HashData(page.Data)).ToLowerInvariant());
     }
 }

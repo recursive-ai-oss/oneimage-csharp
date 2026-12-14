@@ -309,7 +309,7 @@ internal sealed class OneImageMiddleware : IDisposable
     private static string MakeETag(string hash, IImageSource source)
     {
         byte[] h = SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(hash, "|", source.LastModified.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture), "|", source.Length.ToString(System.Globalization.CultureInfo.InvariantCulture))));
-        return "\"" + Convert.ToHexStringLower(h.AsSpan(0, 16)) + "\"";
+        return "\"" + FrameworkCompat.ToHexLower(h.AsSpan(0, 16)) + "\"";
     }
 
     private static DateTimeOffset TruncateToSeconds(DateTimeOffset t) => new(t.UtcTicks - (t.UtcTicks % TimeSpan.TicksPerSecond), TimeSpan.Zero);

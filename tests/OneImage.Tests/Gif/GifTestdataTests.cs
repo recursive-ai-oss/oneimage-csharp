@@ -15,7 +15,7 @@ public class GifTestdataTests
 
     public static IEnumerable<(string Name, byte[] Data)> Files()
     {
-        byte[] twoFrames = GifBuilder.Build(8, 8, Pal, [new GifBuilder.Frame(0, 0, 8, 8, Ramp(64)), new GifBuilder.Frame(0, 0, 8, 8, Ramp(64).Reverse().ToArray())], loop: 0);
+        byte[] twoFrames = GifBuilder.Build(8, 8, Pal, [new GifBuilder.Frame(0, 0, 8, 8, Ramp(64)), new GifBuilder.Frame(0, 0, 8, 8, Enumerable.Reverse(Ramp(64)).ToArray())], loop: 0);
         yield return ("ok-missing-end-code.gif", GifBuilder.Build(10, 6, Pal, [new GifBuilder.Frame(0, 0, 10, 6, Ramp(60), EndCode: false)]));
         yield return ("ok-data-ends-early.gif", GifBuilder.Build(10, 6, Pal, [new GifBuilder.Frame(0, 0, 10, 6, Ramp(20), EndCode: false)]));
         yield return ("ok-cut-inside-second-frame.gif", twoFrames.AsSpan(0, twoFrames.Length - 12).ToArray());

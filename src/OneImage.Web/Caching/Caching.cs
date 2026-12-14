@@ -52,7 +52,7 @@ public sealed class Sha256CacheHash : ICacheHash
     public string Create(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+        return FrameworkCompat.ToHexLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
     }
 }
 
