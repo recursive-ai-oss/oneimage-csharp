@@ -80,7 +80,8 @@ public sealed class ReleaseDecodedPixelsTests : IDisposable
 
     // Reading a page leaves scratch behind that no image holds: pooled decode buffers, thread-static scratch, tiered-JIT code. How much
     // is there when a test starts depends on which tests ran before it, so each test first does the same reads on a throwaway image and
-    // takes its baseline afterwards; what the test then measures is what its own image holds.
+    // takes its baseline afterwards, once the dropped warm-up image has given back what its finalizers and decode threads still held;
+    // what the test then measures is what its own image holds.
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static void WarmUp(byte[] bytes)
     {
@@ -105,6 +106,19 @@ public sealed class ReleaseDecodedPixelsTests : IDisposable
         image.ReleaseDecodedPixels();
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void WarmUpTiffBands(byte[] tiff, int width, int height)
+    {
+        Image image = Image.Load(tiff);
+        var buf = new Gray8[width * 200];
+        for (int y = 0; y < height; y += 200)
+        {
+            image.CopyPixelsTo<Gray8>(buf, new ImageRect(0, y, width, 200));
+        }
+
+        image.ReleaseDecodedPixels();
+    }
+
     private static string Describe(string what, long bytes)
     {
         string text = $"{what}: {bytes / 1024} KiB";
@@ -117,6 +131,7 @@ public sealed class ReleaseDecodedPixelsTests : IDisposable
     {
         byte[] bytes = PageJpeg(2480, 3508, 1);
         WarmUp(bytes);
+        TileCounts.Isolate();
         Image image = Image.Load(bytes);
         var all = new Gray8[2480 * 3508];
         long baseline = LiveHeap.Total(collect: true) - all.Length;
@@ -137,6 +152,7 @@ public sealed class ReleaseDecodedPixelsTests : IDisposable
     {
         byte[] bytes = PageJpeg(2480, 3508, 1);
         WarmUp(bytes);
+        TileCounts.Isolate();
         Image image = Image.Load(bytes);
         Image single = image.Frames[0].ToImage();
         Image reader = readThroughToImage ? single : image;
@@ -166,6 +182,7 @@ public sealed class ReleaseDecodedPixelsTests : IDisposable
         // A gray conversion of a small RGB PNG: the second read keeps the decoded frame as tiles and the conversion's tiles sit in the cache.
         byte[] png = RegionInputs.PngBytes(1700, 2200, 3, interlaced: false);
         WarmUpGrayPng(png);
+        TileCounts.Isolate();
         long baseline = LiveHeap.Total(collect: true);
         Image image = Image.Load(png).ConvertTo(PixelFormat.Gray8);
         long loaded = LiveHeap.Total(collect: true);
@@ -198,6 +215,8 @@ public sealed class ReleaseDecodedPixelsTests : IDisposable
         Image src = Image.FromPixels<Rgb24>(MemoryMarshal.Cast<byte, Rgb24>(RegionInputs.Pixels(W, H, 3)), W, H);
         using var ms = new MemoryStream();
         src.Save(ms, TiffFormat.Instance, new SaveOptions { EncoderOptions = new TiffEncoderOptions { Compression = TiffCompression.Deflate } });
+        WarmUpTiffBands(ms.ToArray(), W, H);
+        TileCounts.Isolate();
         Image image = Image.Load(ms.ToArray());
         Gray8[] expected = Image.Load(ms.ToArray()).ToArray<Gray8>();
         long loaded = LiveHeap.Total(collect: true);
@@ -228,6 +247,7 @@ public sealed class ReleaseDecodedPixelsTests : IDisposable
         int h = orientation == 6 ? 2480 : 3508;
         Gray8[] expected = Image.Load(bytes).ToArray<Gray8>();
         WarmUp(bytes);
+        TileCounts.Isolate();
 
         (Image image, CountingFormat counter) = LoadCounting(bytes, JpegFormat.Instance);
         var all = new Gray8[w * h];
