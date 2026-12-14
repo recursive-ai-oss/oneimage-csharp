@@ -371,7 +371,7 @@ public sealed partial class Image
         }
     }
 
-    internal static int GaussianRadius(double sigma) => sigma <= 0 ? 0 : Math.Max(1, (int)Math.Ceiling(3 * sigma));
+    internal static int GaussianRadius(double sigma) => sigma <= 0 ? 0 : Math.Max(1, Saturating.ToInt32(Math.Ceiling(3 * sigma)));
 
     internal static float[] GaussianWeights(double sigma)
     {
@@ -655,7 +655,7 @@ public sealed partial class Image
     // Gaussian too wide to sum tap by tap.
     private static float[]? FoldKernel(double sigmaOrRadius, bool box, int length, EdgeMode edge)
     {
-        long r = box ? (long)sigmaOrRadius : (long)GaussianRadiusLong(sigmaOrRadius);
+        long r = box ? Saturating.ToInt64(sigmaOrRadius) : Saturating.ToInt64(GaussianRadiusLong(sigmaOrRadius));
         if (!box && (r > FoldedRadiusLimit || r < 0))
         {
             return null;
