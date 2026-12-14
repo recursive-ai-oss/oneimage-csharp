@@ -592,9 +592,9 @@ internal sealed class LayerLoader
         if (rl.Blocks.FirstOrDefault(static b => b.Key is "vmsk" or "vsms") is { } vector &&
             VectorMask.Parse(vector.Data.Span, _doc.Width, _doc.Height, 0, 0, out _, out _) is { } path && path.Bounds.Width > 0 && path.Bounds.Height > 0)
         {
-            int x0 = (int)Math.Round(path.Bounds.Left);
-            int y0 = (int)Math.Round(path.Bounds.Top);
-            return new ImageRect(x0, y0, Math.Max(1, (int)Math.Round(path.Bounds.Right) - x0), Math.Max(1, (int)Math.Round(path.Bounds.Bottom) - y0));
+            int x0 = Saturating.ToInt32(Math.Round(path.Bounds.Left));
+            int y0 = Saturating.ToInt32(Math.Round(path.Bounds.Top));
+            return new ImageRect(x0, y0, Math.Max(1, Saturating.ToInt32(Math.Round(path.Bounds.Right)) - x0), Math.Max(1, Saturating.ToInt32(Math.Round(path.Bounds.Bottom)) - y0));
         }
 
         if (layer is not PixelLayer pl || pl.Pixels.Width * (long)pl.Pixels.Height > 1L << 26)

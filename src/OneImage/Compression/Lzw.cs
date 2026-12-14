@@ -677,7 +677,7 @@ internal sealed class LzwDecoder
         }
 
         double budget = (_maxRatio * (_inTotal + ip)) + RatioGrace;
-        return budget >= _maxOutput ? _maxOutput : (long)budget;
+        return budget >= _maxOutput ? _maxOutput : Saturating.ToInt64(budget);
     }
 
     private void ThrowLimit()

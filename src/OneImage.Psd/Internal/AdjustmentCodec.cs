@@ -253,8 +253,8 @@ internal static class AdjustmentCodec
                     Descriptor d = Descriptor.Parse(b.Data.Span.Slice(4), limits);
                     if (d.Number("Brgh") is { } bd && d.Number("Cntr") is { } cd)
                     {
-                        brightness = (int)bd;
-                        contrast = (int)cd;
+                        brightness = Saturating.ToInt32(bd);
+                        contrast = Saturating.ToInt32(cd);
                         legacy = d.Get("useLegacy") is true;
                     }
                 }
@@ -336,11 +336,11 @@ internal static class AdjustmentCodec
                     {
                         if (i == index)
                         {
-                            U16((int)Math.Round(Get("in-black") * 255));
-                            U16((int)Math.Round(Get("in-white", 1) * 255));
-                            U16((int)Math.Round(Get("out-black") * 255));
-                            U16((int)Math.Round(Get("out-white", 1) * 255));
-                            U16((int)Math.Round(Math.Clamp(Get("gamma", 1), 0.1, 9.99) * 100));
+                            U16(Saturating.ToInt32(Math.Round(Get("in-black") * 255)));
+                            U16(Saturating.ToInt32(Math.Round(Get("in-white", 1) * 255)));
+                            U16(Saturating.ToInt32(Math.Round(Get("out-black") * 255)));
+                            U16(Saturating.ToInt32(Math.Round(Get("out-white", 1) * 255)));
+                            U16(Saturating.ToInt32(Math.Round(Math.Clamp(Get("gamma", 1), 0.1, 9.99) * 100)));
                         }
                         else
                         {
@@ -367,8 +367,8 @@ internal static class AdjustmentCodec
                     foreach (string p in pts)
                     {
                         string[] xy = p.Split(',');
-                        U16((int)Math.Round(double.Parse(xy[1], System.Globalization.CultureInfo.InvariantCulture) * 255));
-                        U16((int)Math.Round(double.Parse(xy[0], System.Globalization.CultureInfo.InvariantCulture) * 255));
+                        U16(Saturating.ToInt32(Math.Round(double.Parse(xy[1], System.Globalization.CultureInfo.InvariantCulture) * 255)));
+                        U16(Saturating.ToInt32(Math.Round(double.Parse(xy[0], System.Globalization.CultureInfo.InvariantCulture) * 255)));
                     }
 
                     return new PsdBlock("curv", ms.ToArray());
@@ -384,9 +384,9 @@ internal static class AdjustmentCodec
                         U16(0);
                     }
 
-                    U16((int)Math.Round(Get("hue")));
-                    U16((int)Math.Round(Get("saturation") * 100));
-                    U16((int)Math.Round(Get("lightness") * 100));
+                    U16(Saturating.ToInt32(Math.Round(Get("hue"))));
+                    U16(Saturating.ToInt32(Math.Round(Get("saturation") * 100)));
+                    U16(Saturating.ToInt32(Math.Round(Get("lightness") * 100)));
                     for (int range = 0; range < 6; range++)
                     {
                         for (int i = 0; i < 4; i++)
@@ -404,8 +404,8 @@ internal static class AdjustmentCodec
 
             case "brightness-contrast":
                 // The legacy block is all a model-built adjustment can write; a loaded current-mode layer keeps its own block and descriptor.
-                U16((int)Math.Round(Get("brightness") * 150));
-                U16((int)Math.Round(Get("contrast") * 100));
+                U16(Saturating.ToInt32(Math.Round(Get("brightness") * 150)));
+                U16(Saturating.ToInt32(Math.Round(Get("contrast") * 100)));
                 U16(127);
                 ms.WriteByte(0);
                 return new PsdBlock("brit", ms.ToArray());
@@ -425,7 +425,7 @@ internal static class AdjustmentCodec
             case "invert":
                 return new PsdBlock("nvrt", Array.Empty<byte>());
             case "threshold":
-                U16((int)Math.Round(Get("level", 0.5) * 255));
+                U16(Saturating.ToInt32(Math.Round(Get("level", 0.5) * 255)));
                 return new PsdBlock("thrs", ms.ToArray());
             case "posterize":
                 {

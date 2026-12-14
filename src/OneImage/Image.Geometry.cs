@@ -329,8 +329,8 @@ public sealed partial class Image
                 throw new ImageLimitException("Transformed size is too large.");
             }
 
-            w = (int)fw;
-            h = (int)fh;
+            w = Saturating.ToInt32(fw);
+            h = Saturating.ToInt32(fh);
         }
 
         return new AffineNode(n, a, b, c, d, tx, ty, ox, oy, w, h, f, edge, background, linear);

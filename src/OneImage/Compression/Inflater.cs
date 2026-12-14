@@ -281,7 +281,7 @@ internal sealed class Inflater : IDisposable
             throw new ImageLimitException("Decompressed data exceeds the configured output limit.");
         }
 
-        if (_maxRatio > 0 && produced > ((long)(_maxRatio * _inTotal)) + RatioGrace)
+        if (_maxRatio > 0 && produced > (Saturating.ToInt64(_maxRatio * _inTotal)) + RatioGrace)
         {
             throw new ImageLimitException("Decompressed data exceeds the configured expansion ratio.");
         }

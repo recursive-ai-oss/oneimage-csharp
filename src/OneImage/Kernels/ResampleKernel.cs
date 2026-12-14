@@ -184,7 +184,7 @@ internal static class ResampleKernel
                 float inv = a > 0 ? 1f / a : 0f;
                 if (l.HasAlpha)
                 {
-                    d[di + cc] = (byte)Math.Clamp((int)((a * 255f) + 0.5f), 0, 255);
+                    d[di + cc] = (byte)Math.Clamp(Saturating.ToInt32((a * 255f) + 0.5f), 0, 255);
                 }
 
                 for (int k = 0; k < cc; k++)
@@ -197,12 +197,12 @@ internal static class ResampleKernel
                     }
                     else
                     {
-                        code = Math.Clamp((int)((v * 255f) + 0.5f), 0, 255);
+                        code = Math.Clamp(Saturating.ToInt32((v * 255f) + 0.5f), 0, 255);
                     }
 
                     if (l.PremultipliedStorage)
                     {
-                        code = Math.Min(255, (int)((code * a) + 0.5f));
+                        code = Math.Min(255, Saturating.ToInt32((code * a) + 0.5f));
                     }
 
                     d[di + k] = (byte)code;
@@ -268,7 +268,7 @@ internal static class ResampleKernel
             Vector128<float> px = Vector128.LoadUnsafe(ref s, (nuint)(x * 4));
             float a = alpha ? px.GetElement(3) : 1f;
             float inv = a > 0 ? 1f / a : 0f;
-            Vector128<int> idx = Vector128.Min(Vector128.Max(Vector128.ConvertToInt32((px * inv * vScale) + vHalf), Vector128<int>.Zero), vMax);
+            Vector128<int> idx = Vector128.Min(Vector128.Max(SaturatingVector.ConvertToInt32((px * inv * vScale) + vHalf), Vector128<int>.Zero), vMax);
             ref byte o = ref Unsafe.Add(ref d, x * c);
             if (linear)
             {
@@ -285,12 +285,12 @@ internal static class ResampleKernel
 
             if (alpha)
             {
-                Unsafe.Add(ref o, 3) = (byte)Math.Clamp((int)((a * 255f) + 0.5f), 0, 255);
+                Unsafe.Add(ref o, 3) = (byte)Math.Clamp(Saturating.ToInt32((a * 255f) + 0.5f), 0, 255);
             }
         }
     }
 
-    private static int EncodedIndex(float v) => Math.Clamp((int)((v * 65535f) + 0.5f), 0, 65535);
+    private static int EncodedIndex(float v) => Math.Clamp(Saturating.ToInt32((v * 65535f) + 0.5f), 0, 65535);
 
     // 16-bit and floating-point samples: through normalized floats, with table or pow based transfer functions.
     private static void UnpackWide(ReadOnlySpan<byte> src, Span<float> dst, int width, in ResampleLayout l, Span<float> scratch)

@@ -7,7 +7,7 @@ namespace OneImage.Kernels;
 internal static class CompositeKernel
 {
     /// <summary>The opacity as a 16.16 fixed-point factor (0..65536) used by the 8-bit kernels.</summary>
-    public static uint OpacityFixed(float opacity) => (uint)Math.Clamp((int)MathF.Round(opacity * 65536f), 0, 65536);
+    public static uint OpacityFixed(float opacity) => (uint)Math.Clamp(Saturating.ToInt32(MathF.Round(opacity * 65536f)), 0, 65536);
 
     /// <summary>Exact rounded division of 0..65025 by 255.</summary>
     private static int Div255(int t)

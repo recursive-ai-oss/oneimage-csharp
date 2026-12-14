@@ -185,7 +185,7 @@ internal static class ResampleRowsKernel
             Span<int> idx = stackalloc int[8];
             for (; x + 8 <= width; x += 8)
             {
-                Vector256<int> i = Vector256.Min(Vector256.Max(Vector256.ConvertToInt32((Vector256.LoadUnsafe(ref s, (nuint)x) * vScale) + vHalf), Vector256<int>.Zero), vMax);
+                Vector256<int> i = Vector256.Min(Vector256.Max(SaturatingVector.ConvertToInt32((Vector256.LoadUnsafe(ref s, (nuint)x) * vScale) + vHalf), Vector256<int>.Zero), vMax);
                 i.CopyTo(idx);
                 if (linear)
                 {
@@ -210,7 +210,7 @@ internal static class ResampleRowsKernel
 
         for (; x < width; x++)
         {
-            int code = Math.Clamp((int)((Unsafe.Add(ref s, x) * scale) + 0.5f), 0, max);
+            int code = Math.Clamp(Saturating.ToInt32((Unsafe.Add(ref s, x) * scale) + 0.5f), 0, max);
             Unsafe.Add(ref d, x) = linear ? Unsafe.Add(ref e, code) : (byte)code;
         }
     }

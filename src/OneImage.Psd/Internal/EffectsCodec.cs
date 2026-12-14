@@ -549,8 +549,8 @@ internal static class EffectsCodec
         {
             Enabled = d.Get("enab") is true, Style = style, Technique = technique, Depth = depth / 100f, Up = (d.Get("bvlD") as string)?.TrimEnd() is not "Out",
             Size = size, Soften = soften, Angle = angle, Altitude = altitude,
-            HighlightBlend = hMode, HighlightColor = new Rgba32((byte)Math.Round(hRgb.R * 255), (byte)Math.Round(hRgb.G * 255), (byte)Math.Round(hRgb.B * 255), 255), HighlightOpacity = hOpacity / 100f,
-            ShadowBlend = sMode, ShadowColor = new Rgba32((byte)Math.Round(sRgb.R * 255), (byte)Math.Round(sRgb.G * 255), (byte)Math.Round(sRgb.B * 255), 255), ShadowOpacity = sOpacity / 100f,
+            HighlightBlend = hMode, HighlightColor = new Rgba32(Saturating.ToByte(Math.Round(hRgb.R * 255)), Saturating.ToByte(Math.Round(hRgb.G * 255)), Saturating.ToByte(Math.Round(hRgb.B * 255)), 255), HighlightOpacity = hOpacity / 100f,
+            ShadowBlend = sMode, ShadowColor = new Rgba32(Saturating.ToByte(Math.Round(sRgb.R * 255)), Saturating.ToByte(Math.Round(sRgb.G * 255)), Saturating.ToByte(Math.Round(sRgb.B * 255)), 255), ShadowOpacity = sOpacity / 100f,
             GlossContour = gloss,
         };
     }
@@ -606,7 +606,7 @@ internal static class EffectsCodec
         }
 
         blend = mode;
-        color = new Rgba32((byte)Math.Round(rgb.R * 255), (byte)Math.Round(rgb.G * 255), (byte)Math.Round(rgb.B * 255), 255);
+        color = new Rgba32(Saturating.ToByte(Math.Round(rgb.R * 255)), Saturating.ToByte(Math.Round(rgb.G * 255)), Saturating.ToByte(Math.Round(rgb.B * 255)), 255);
         opacity = pct / 100f;
         return true;
     }

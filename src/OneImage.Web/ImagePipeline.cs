@@ -92,8 +92,8 @@ internal static class ImagePipeline
                 return img;
             }
 
-            int tw = Math.Max(1, (int)Math.Round(sw * s));
-            int th = Math.Max(1, (int)Math.Round(sh * s));
+            int tw = Math.Max(1, FrameworkCompat.RoundToInt(sw * s));
+            int th = Math.Max(1, FrameworkCompat.RoundToInt(sh * s));
             return img.Resize(tw, th, Fit.Stretch, Anchor.Center, upscale: true, filter: c.Filter);
         }
 
@@ -108,11 +108,11 @@ internal static class ImagePipeline
                 fh = Math.Min(fh, sh);
             }
 
-            int scaledW = Math.Max(fw, (int)Math.Round(sw * s));
-            int scaledH = Math.Max(fh, (int)Math.Round(sh * s));
+            int scaledW = Math.Max(fw, FrameworkCompat.RoundToInt(sw * s));
+            int scaledH = Math.Max(fh, FrameworkCompat.RoundToInt(sh * s));
             Image scaled = scaledW == sw && scaledH == sh ? img : img.Resize(scaledW, scaledH, Fit.Stretch, Anchor.Center, upscale: true, filter: c.Filter);
-            int left = Math.Clamp((int)Math.Round((focus.X * scaledW) - (fw / 2.0)), 0, scaledW - fw);
-            int top = Math.Clamp((int)Math.Round((focus.Y * scaledH) - (fh / 2.0)), 0, scaledH - fh);
+            int left = Math.Clamp(FrameworkCompat.RoundToInt((focus.X * scaledW) - (fw / 2.0)), 0, scaledW - fw);
+            int top = Math.Clamp(FrameworkCompat.RoundToInt((focus.Y * scaledH) - (fh / 2.0)), 0, scaledH - fh);
             return scaled.Crop(left, top, fw, fh);
         }
 

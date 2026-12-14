@@ -40,7 +40,7 @@ internal static class BrushKernel
     private static Vector128<int> Q(Vector128<float> v, Vector128<float> scale, Vector128<float> half, Vector128<int> zero, Vector128<int> max)
     {
         // Saturating conversion first (NaN becomes 0), then clamp as integers, exactly as the scalar reference does.
-        Vector128<int> n = Vector128.ConvertToInt32((v * scale) + half);
+        Vector128<int> n = SaturatingVector.ConvertToInt32((v * scale) + half);
         return Vector128.Min(Vector128.Max(n, zero), max);
     }
 
@@ -49,7 +49,7 @@ internal static class BrushKernel
     {
         for (int i = 0; i < source.Length; i++)
         {
-            int n = (int)((source[i] * 255f) + 0.5f);
+            int n = Saturating.ToInt32((source[i] * 255f) + 0.5f);
             destination[i] = (byte)(n < 0 ? 0 : n > 255 ? 255 : n);
         }
     }

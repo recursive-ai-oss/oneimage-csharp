@@ -15,6 +15,17 @@ internal static class Saturating
         double.IsNaN(value) ? 0 : value >= int.MaxValue ? int.MaxValue : value <= int.MinValue ? int.MinValue : (int)value;
 #endif
 
+    /// <summary>The nearest <see cref="int"/> to <paramref name="value"/>, truncating toward zero; NaN is 0.</summary>
+    public static int ToInt32(float value) =>
+#if NET9_0_OR_GREATER
+        (int)value;
+#else
+        float.IsNaN(value) ? 0 : value >= int.MaxValue ? int.MaxValue : value <= int.MinValue ? int.MinValue : (int)value;
+#endif
+
+    /// <summary>The low byte of the saturated integer: what a plain <c>(byte)</c> cast gives on .NET 9 and later (values beyond the int range give 255 or 0, NaN gives 0).</summary>
+    public static byte ToByte(double value) => (byte)ToInt32(value);
+
     /// <summary>The nearest <see cref="long"/> to <paramref name="value"/>, truncating toward zero; NaN is 0.</summary>
     public static long ToInt64(double value) =>
 #if NET9_0_OR_GREATER

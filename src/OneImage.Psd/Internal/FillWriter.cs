@@ -122,7 +122,7 @@ internal static class FillWriter
         DescNode opacities = DescNode.ListOf();
         foreach ((float pos, Rgba32 c) in stops)
         {
-            long at = Math.Clamp((long)Math.Round(pos * Span), 0, Span);
+            long at = Math.Clamp(Saturating.ToInt64(Math.Round(pos * Span)), 0, Span);
             colors.List.Add(Obj("Clrt")
                 .Add("Clr ", Obj("RGBC").Add("Rd  ", DescNode.Dbl(c.R)).Add("Grn ", DescNode.Dbl(c.G)).Add("Bl  ", DescNode.Dbl(c.B)))
                 .Add("Type", DescNode.Enum("Clry", "UsrS")).Add("Lctn", DescNode.Long_(at)).Add("Mdpn", DescNode.Long_(50)));

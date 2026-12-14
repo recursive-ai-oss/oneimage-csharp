@@ -199,7 +199,7 @@ internal sealed class RadialOverlayNode : Node
                 return;
             }
 
-            int half = (int)MathF.Sqrt((reach * reach) - dy2) + 1;
+            int half = Saturating.ToInt32(MathF.Sqrt((reach * reach) - dy2)) + 1;
             x0 = Math.Max(x0, _cx - half);
             x1 = Math.Min(x1, _cx + half + 1);
         }

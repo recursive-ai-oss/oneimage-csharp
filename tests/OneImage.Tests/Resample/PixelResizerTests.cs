@@ -325,7 +325,7 @@ public class PixelResizerTests
             int max = linear ? 65535 : 255;
             for (int x = 0; x < width; x++)
             {
-                int code = Math.Clamp((int)((values[x] * scale) + 0.5f), 0, max);
+                int code = Math.Clamp(Saturating.ToInt32((values[x] * scale) + 0.5f), 0, max);
                 Assert.Equal(linear ? SrgbTables.FromLinear8[code] : (byte)code, packed[x]);
             }
         }

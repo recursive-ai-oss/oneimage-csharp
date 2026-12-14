@@ -137,7 +137,7 @@ internal static class FillDescriptors
         bool align = d.Get("Algn") is not false;
         // In a shape layer the tile starts one pixel right of the shape's left edge and at its top edge (measured on the sample files, to the pixel);
         // in a fill layer it starts at the document's corner.
-        return new PsdPatternBrush(image, id, align && shape ? (int)Math.Floor(box.X) + 1 : 0, align && shape ? (int)Math.Floor(box.Y) : 0);
+        return new PsdPatternBrush(image, id, align && shape ? Saturating.ToInt32(Math.Floor(box.X)) + 1 : 0, align && shape ? Saturating.ToInt32(Math.Floor(box.Y)) : 0);
     }
 
     // Stop locations are 0..4096.
@@ -213,7 +213,7 @@ internal sealed class ColorConverter(ColorProfile docProfile, byte[]? sourceIcc)
         return (Unit(rgb[0].R), Unit(rgb[0].G), Unit(rgb[0].B));
     }
 
-    private static byte Ink(double percent) => (byte)Math.Clamp((int)Math.Round(percent * 2.55), 0, 255);
+    private static byte Ink(double percent) => (byte)Math.Clamp(Saturating.ToInt32(Math.Round(percent * 2.55)), 0, 255);
 
     private static float Unit(double v) => (float)Math.Clamp(v, 0, 1);
 }

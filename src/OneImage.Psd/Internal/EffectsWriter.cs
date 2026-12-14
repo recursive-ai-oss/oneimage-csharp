@@ -368,13 +368,13 @@ internal static class EffectsWriter
         {
             colors.List.Add(Obj("Clrt")
                 .Add("Clr ", Obj("RGBC").Add("Rd  ", DescNode.Dbl(Channel(c.Color.R))).Add("Grn ", DescNode.Dbl(Channel(c.Color.G))).Add("Bl  ", DescNode.Dbl(Channel(c.Color.B))))
-                .Add("Type", DescNode.Enum("Clry", "UsrS")).Add("Lctn", DescNode.Long_((long)Math.Round(c.Location * 4096.0))).Add("Mdpn", DescNode.Long_((long)Math.Round(c.Midpoint * 100.0))));
+                .Add("Type", DescNode.Enum("Clry", "UsrS")).Add("Lctn", DescNode.Long_(Saturating.ToInt64(Math.Round(c.Location * 4096.0)))).Add("Mdpn", DescNode.Long_(Saturating.ToInt64(Math.Round(c.Midpoint * 100.0)))));
         }
 
         DescNode opacities = DescNode.ListOf();
         foreach (GradientOpacityStop o in g.Opacities)
         {
-            opacities.List.Add(Obj("TrnS").Add("Opct", Percent(o.Opacity)).Add("Lctn", DescNode.Long_((long)Math.Round(o.Location * 4096.0))).Add("Mdpn", DescNode.Long_((long)Math.Round(o.Midpoint * 100.0))));
+            opacities.List.Add(Obj("TrnS").Add("Opct", Percent(o.Opacity)).Add("Lctn", DescNode.Long_(Saturating.ToInt64(Math.Round(o.Location * 4096.0)))).Add("Mdpn", DescNode.Long_(Saturating.ToInt64(Math.Round(o.Midpoint * 100.0)))));
         }
 
         return Obj("Grdn").Add("Nm  ", DescNode.Str("Custom")).Add("GrdF", DescNode.Enum("GrdF", "CstS")).Add("Intr", DescNode.Dbl(Math.Round(g.Smoothness * 4096.0)))

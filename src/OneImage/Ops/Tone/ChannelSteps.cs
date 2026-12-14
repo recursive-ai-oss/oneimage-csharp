@@ -82,7 +82,7 @@ internal sealed class PhotoshopBrightnessContrastStep : ChannelStep
         else
         {
             // The contrast is quantized to whole levels of 255, as stored values are; the epsilon keeps 0.2 * 255 from truncating to 50.
-            int c8 = (int)Math.Truncate((contrast * 255.0) + (contrast >= 0 ? 1e-9 : -1e-9));
+            int c8 = Saturating.ToInt32(Math.Truncate((contrast * 255.0) + (contrast >= 0 ? 1e-9 : -1e-9)));
             c8 = Math.Clamp(c8, -255, 254);
             _k = _positive ? 255f / (255 - c8) : (255 + c8) / 255f;
         }

@@ -280,7 +280,7 @@ internal static class DeterministicMath
         e = Mul(e, e);
         e = Mul(e, e);
 
-        int n = (int)nn;
+        int n = Saturating.ToInt32(nn);
         if (n > 1023)
         {
             hi = double.PositiveInfinity;
