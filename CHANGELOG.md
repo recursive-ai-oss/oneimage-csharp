@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-17
+
 ### Added
 
 - `Image.FromFrames` (from `ImageFrame`s or from images), `Image.RemoveFrame` and `Image.SelectFrames` build, trim and reorder multi-frame images lazily, so a page can be dropped from a multi-page TIFF and the rest saved as TIFF; GIF and animated WebP save the same way.
@@ -400,7 +402,8 @@ First release, published on NuGet as `RecursiveAI.OneImage` (namespace `OneImage
 - Depends only on the .NET base class library; NativeAOT- and trim-compatible.
 - Documentation: a guide, a migration guide from ImageSharp and System.Drawing, a comparison with other libraries, and a [performance page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.0.0/docs/performance.md) with the benchmark method and every loss.
 
-[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.8...v1.12.0
 [1.11.8]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.6...v1.11.8
 [1.11.7]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.6...v1.11.7
