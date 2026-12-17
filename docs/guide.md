@@ -383,6 +383,24 @@ anim.Save("first.jpg");                                   // JPEG cannot animate
 
 Animations are exposed as fully composited frames of the canvas size (disposal and blending already applied). Members of `Image` that read pixels (`ToArray`, `CopyPixelsTo`, `ToCanvas`, `Histogram`, `Statistics`) use frame 0 only and ignore the rest, without warning; use `Frames[i]` (an `ImageFrame` has `ToArray`, `CopyPixelsTo`, `Histogram`, `Statistics` and `ToImage()`) for the others. Each TIFF page is a frame with its own size.
 
+### Building and editing frame lists
+
+Frame lists are edited lazily, like any other operation; nothing is decoded until `Save`:
+
+```csharp
+Image doc = Image.Load("scan.tif");                          // 3 pages
+doc.RemoveFrame(1).Save("two-pages.tif");                    // drop page 2, keep the others
+doc.SelectFrames(2, 0).Save("reordered.tif");                // choose and reorder (indices may repeat)
+
+Image book = Image.FromFrames([Image.Load("cover.png"), Image.Load("page.jpg")]);   // sizes and formats may differ
+book.Save("book.tif");                                       // one TIFF page per frame, each in its own size and format
+
+Image clip = Image.FromFrames(anim.Frames.Where(f => f.Index % 2 == 0), loopCount: 1);
+clip.Save("every-other.gif");
+```
+
+`FromFrames` takes `ImageFrame`s or images (an image contributes all its frames). Each frame keeps its `Delay`; `loopCount` defaults to 0 (forever) and TIFF ignores it. The assembled image has no metadata, because the frames may come from sources with different color profiles; `RemoveFrame` and `SelectFrames` keep the image's metadata and loop count. An empty list throws `ArgumentException`, a bad index `ArgumentOutOfRangeException`, and removing the only frame `ImageOperationException`. TIFF stores every page with its own size and format; GIF puts differently sized frames on a canvas as large as the largest; animated WebP needs equal sizes and otherwise fails at `Save` with `ImageOperationException`; JPEG and BMP write the first frame only.
+
 ## Limits
 
 Everything read from untrusted bytes is checked against `ImageLimits` using header values, before the allocation they guard.

@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `Image.FromFrames` (from `ImageFrame`s or from images), `Image.RemoveFrame` and `Image.SelectFrames` build, trim and reorder multi-frame images lazily, so a page can be dropped from a multi-page TIFF and the rest saved as TIFF; GIF and animated WebP save the same way.
+
 ## [1.12.0] - 2026-12-13
 
 ### Added
