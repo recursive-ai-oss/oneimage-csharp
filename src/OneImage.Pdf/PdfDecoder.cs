@@ -66,7 +66,7 @@ internal sealed class PdfDecoder : IImageDecoder
                 int w = PageGeometry.ToPixels(wPts, options.Dpi), h = PageGeometry.ToPixels(hPts, options.Dpi);
                 limits.CheckFrame(w, h);
                 frames[i] = new FrameInfo(w, h, PixelFormat.Rgba8);
-                pages[i] = new PageRender(page, options, _format.Decoders);
+                pages[i] = new PageRender(page, options, _format.Decoders, options.FirstPage + i);
             }
 
             return new ImageInfo(_format, frames, 0, null, new State(doc, pages));

@@ -16,6 +16,33 @@ pdf.Frames[0].ToImage().Resize(width: 400).Save("thumb.webp");   // drawn at 400
 
 `PdfRenderOptions`: `Dpi` (150), `FirstPage`/`PageCount` (the selected pages are frames; the frame size is the page box, with rotation and user unit applied, times dpi/72, rounded to the nearest pixel), `Box` (crop box, limited to the media box), `Annotations` (view, print or none), `GenerateAppearances` (true), `Background` (opaque white; pass a transparent color for the page content alone), `Password`, `Limits` (`PdfRenderLimits`) and `DocumentLimits` (OnePDF's parsing and interpretation limits). Everything is documented on the types.
 
+## Images that are left out
+
+An image that cannot be shown is skipped and the rest of the page is drawn. Without the log or the switch below nothing says so, and a page whose images were left out can come out blank: for a scan, an empty page. To find out:
+
+```csharp
+var log = new PdfOmittedContentLog();
+var format = new PdfFormat(new PdfRenderOptions { OmittedContent = log });   // add ThrowOnOmittedContent = true to fail instead
+var configuration = new ImageConfiguration().Add(format).Add(PngFormat.Instance);
+Image page = Image.Load("scan.pdf", new LoadOptions { Configuration = configuration });
+page.Save("page.png");                        // the log fills here, when pixels are rendered, not at load
+foreach (PdfOmittedContent item in log.Items)
+{
+    Console.WriteLine($"page {item.PageIndex}: {item.Reason} {item.Filter} {item.Width}x{item.Height} {item.Message}");
+}
+```
+
+Each image is recorded once per page; a region read records only what it draws. Use one log per document.
+
+| Case | Reason | With `ThrowOnOmittedContent` |
+|---|---|---|
+| More pixels than `MaxImagePixels`, over a `DocumentLimits` bound, or a JPEG, JPEG 2000 or JBIG2 stream over the decoder's `ImageLimits.Default` | `OverImageLimit` | `ImageLimitException` |
+| A JPEG (including one truncated inside its scan), JPEG 2000 or JBIG2 stream the decoder rejects; an image without a usable size | `Damaged` | `ImageFormatException` |
+| An unknown filter, or `PdfImageCodecs.Jpx` / `Jbig2` set to null | `NoDecoder` | `ImageFormatException` |
+| A damaged or short Flate, LZW, CCITT, run-length or ASCII stream; fewer samples than declared; a soft or stencil mask that cannot be decoded | `PartiallyDecoded` (the image is drawn) | recorded only |
+
+Flate, LZW and CCITT streams are never `Damaged`: what could be read is drawn, even when that is nothing (typically a solid block), so check for `PartiallyDecoded` too. That reason comes from the PDF reader's diagnostics and is not exhaustive: a stream that decodes to the full size with a wrong or missing checksum is not reported. Out of memory and cancellation propagate as usual and are not recorded.
+
 ## How a page is drawn
 
 - The page is interpreted once, at scale 1 in points, into OnePDF's display list. That list is kept with the loaded image together with the shared picture, shading and pattern caches (under a pixel budget).

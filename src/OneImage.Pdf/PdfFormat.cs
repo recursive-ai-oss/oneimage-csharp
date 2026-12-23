@@ -25,6 +25,12 @@ namespace OneImage.Pdf;
 /// <see cref="ImageLimitException"/> when pixels are pulled, once for the page, not once per tile.
 /// </para>
 /// <para>
+/// <b>Left-out images.</b> An image that is over a limit, damaged or has no decoder is skipped and the rest of the page is drawn, so a
+/// scanned page can come out blank. <see cref="PdfRenderOptions.OmittedContent"/> records such images and
+/// <see cref="PdfRenderOptions.ThrowOnOmittedContent"/> makes rendering fail instead. A truncated sequential JPEG is rejected whole by
+/// this package's decoder, so it counts as damaged and is left out.
+/// </para>
+/// <para>
 /// <b>Fonts.</b> Creating a format registers OnePDF's substitute fonts for the standard 14 fonts with <c>OnePdf.Fonts</c>, and OneImage's
 /// JPEG decoder for DCT images. Fonts that are not embedded and are not standard are looked up among the installed fonts unless
 /// <c>OnePdf.PdfFontProviders.UseSystemFonts</c> is turned off.

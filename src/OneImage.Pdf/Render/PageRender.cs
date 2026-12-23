@@ -8,11 +8,12 @@ namespace OneImage.Pdf.Render;
 /// Everything the cells of one page share: the display list (interpreted once, on first use), and the pictures built from it that are
 /// worth keeping (finished image pictures, shading tables, pattern tiles). All members are safe to use from several threads.
 /// </summary>
-internal sealed class PageRender
+internal sealed partial class PageRender
 {
     private readonly object _gate = new();
     private readonly PdfPage _page;
     private readonly PdfRenderOptions _options;
+    private readonly int _pageIndex;
     private readonly object _slotGate = new();
     private readonly Dictionary<ImageKey, ImageSlot> _slots = new();
     private readonly ConcurrentDictionary<PdfShading, Lazy<ShadingLut>> _luts = new();
@@ -24,8 +25,9 @@ internal sealed class PageRender
     private readonly object _cacheGate = new();
     private readonly LinkedList<CacheEntry> _lru = new();
 
-    public PageRender(PdfPage page, PdfRenderOptions options, PdfImageDecoderRegistry decoders)
+    public PageRender(PdfPage page, PdfRenderOptions options, PdfImageDecoderRegistry decoders, int pageIndex)
     {
+        _pageIndex = pageIndex;
         _page = page;
         _decodeOptions = new PdfImageOptions { Decoders = decoders };
         _options = options;
@@ -130,6 +132,13 @@ internal sealed class PageRender
         interpolate = false;
         if (!ImageWithinLimit(image, out long pixels))
         {
+            if (Tracking)
+            {
+                Report(image, pixels == 0
+                    ? new Omission(PdfOmittedReason.Damaged, FilterName(image), "The image has a missing or invalid width or height.")
+                    : new Omission(PdfOmittedReason.OverImageLimit, FilterName(image), $"{pixels} pixels is over PdfRenderLimits.MaxImagePixels ({_options.Limits.MaxImagePixels})."));
+            }
+
             return null;
         }
 
@@ -147,6 +156,11 @@ internal sealed class PageRender
                 interpolate = slot.Interpolate;
                 if (!slot.Drawable)
                 {
+                    if (slot.Omission is { } known)
+                    {
+                        Report(image, known);
+                    }
+
                     return null;
                 }
 
@@ -170,13 +184,24 @@ internal sealed class PageRender
     private Raster? Produce(ImageSlot? slot, in PdfImage image, long pixels, int deviceWidth, int deviceHeight, ReadBudget budget, out bool interpolate, CancellationToken ct)
     {
         interpolate = false;
-        PdfImageData? data = Decode(image, pixels, budget, ct);
+        PdfImageData? data = DecodeAndCheck(image, pixels, budget, out Omission? failure, out string? damage, ct);
         if (data is null || !data.IsDecoded)
         {
+            if (Tracking)
+            {
+                failure ??= Undecoded(image, data);
+            }
+
             if (slot is not null)
             {
                 slot.Known = true;
                 slot.Drawable = false;
+                slot.Omission = failure;
+            }
+
+            if (failure is not null)
+            {
+                Report(image, failure);
             }
 
             return null;
@@ -215,6 +240,23 @@ internal sealed class PageRender
         if (slot is not null)
         {
             Keep(slot, (rw, rh), raster);
+        }
+
+        if (Tracking)
+        {
+            Omission? omission = raster is null
+                ? new Omission(PdfOmittedReason.Damaged, FilterName(image), damage ?? "The decoded image holds nothing that can be drawn.")
+                : damage is null ? null : new Omission(PdfOmittedReason.PartiallyDecoded, FilterName(image), damage);
+            if (omission is not null)
+            {
+                if (raster is null && slot is not null)
+                {
+                    slot.Drawable = false;
+                    slot.Omission = omission;
+                }
+
+                Report(image, omission);
+            }
         }
 
         return raster;
@@ -305,8 +347,9 @@ internal sealed class PageRender
     /// decoded-image budget first, and refuses once it is spent. Returns null for an image beyond the document's limits (it is left out
     /// and the rest of the page is drawn).
     /// </summary>
-    private PdfImageData? Decode(in PdfImage image, long pixels, ReadBudget budget, CancellationToken ct)
+    private PdfImageData? Decode(in PdfImage image, long pixels, ReadBudget budget, out Omission? failure, CancellationToken ct)
     {
+        failure = null;
         long total = Interlocked.Add(ref budget.DecodedPixels, pixels);
         if (total > _options.Limits.MaxDecodedImagePixels)
         {
@@ -317,12 +360,24 @@ internal sealed class PageRender
 
         Interlocked.Increment(ref s_decodeCount);
 
+        DecoderFailure.Clear();
         try
         {
             return image.GetData(_decodeOptions, ct);
         }
-        catch (PdfLimitException)
+        catch (PdfLimitException ex)
         {
+            if (Tracking)
+            {
+                // Running out of memory is not a property of the image: a caller who asked to hear about omissions gets it as it is.
+                if (ex.InnerException is OutOfMemoryException oom)
+                {
+                    ExceptionDispatchInfo.Throw(oom);
+                }
+
+                failure = new Omission(PdfOmittedReason.OverImageLimit, FilterName(image), ex.Message);
+            }
+
             // An image larger than the document limits is left out; the rest of the page is drawn.
             return null;
         }
@@ -374,6 +429,7 @@ internal sealed class PageRender
         public int Width;
         public int Height;
         public bool Interpolate;
+        public Omission? Omission;
         public readonly Dictionary<(int, int), LinkedListNode<CacheEntry>> Rasters = new();
     }
 

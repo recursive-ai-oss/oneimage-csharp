@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `RecursiveAI.OneImage.Pdf`: `PdfRenderOptions.OmittedContent` records the images left out of a page or drawn incompletely, and `PdfRenderOptions.ThrowOnOmittedContent` makes rendering fail on a left-out image instead.
+
 ### Documentation
 
 - [docs/security.md](docs/security.md) collects what protects you when reading untrusted files: the default limits, typed errors, fuzzing and the regression tests. SECURITY.md now names the right target frameworks.
