@@ -42,9 +42,10 @@ where OneImage is slower shows as a bar to the left, a tie in gray):
 - **Safe on files you did not write.** Parsers and decoders are
   bounds-checked C#; the only `unsafe` code is in SIMD kernels that run
   on already-validated buffers. Size limits are on by default and
-  checked from headers before anything large is allocated; every decoder
-  is fuzzed ([security evidence](docs/security.md),
-  [limits](docs/guide.md#limits), [fuzzing](fuzz/README.md)). NativeAOT and trimming are supported.
+  checked from headers before anything large is allocated; the decoders
+  have fuzz targets, with the campaign results published
+  ([security evidence](docs/security.md), [limits](docs/guide.md#limits),
+  [fuzzing](fuzz/README.md)). NativeAOT and trimming are supported.
 - **Fast, with the losses shown.** Faster than ImageSharp on every
   benchmark task except one tie and one CMYK task where ImageSharp skips
   the ICC conversion, and with less peak memory on most. Not on all: a
