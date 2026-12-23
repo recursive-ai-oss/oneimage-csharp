@@ -26,6 +26,7 @@ internal static class Program
         ["ico"] = CodecTargets.Ico,
         ["gif"] = CodecTargets.Gif,
         ["webp"] = CodecTargets.WebP,
+        ["avif"] = AvifTarget.Run,
         ["psd"] = PsdTarget.Run,
         ["emf"] = MetafileTarget.Emf,
         ["wmf"] = MetafileTarget.Wmf,

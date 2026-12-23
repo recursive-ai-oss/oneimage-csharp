@@ -75,7 +75,7 @@ if (Image.TryIdentify(bytes, out ImageInfo? info))
 }
 ```
 
-`TryLoad` and `TryIdentify` return `false` for `ImageFormatException` and `ImageLimitException`. I/O errors still throw. `Image.Identify` reads only the headers; it reports the *stored* size, before auto-orientation.
+`TryLoad` and `TryIdentify` return `false` for `ImageFormatException` and `ImageLimitException`. I/O errors still throw. `Image.Identify` reads only the headers; it reports the *stored* size, before auto-orientation ([AVIF](avif.md) is the exception: it reports the size as displayed).
 
 ## Sources and lifetime
 
@@ -465,5 +465,6 @@ Format-less entry points (`Thumbnail`, `Load` without options) use `ImageConfigu
 | TIFF | strips and tiles, BigTIFF, none/LZW/Deflate/PackBits/JPEG/CCITT G3 and G4, predictors, planar, 1–16-bit and 32-bit float; gray/RGB/palette/CMYK; multi-page. Signed and 64-bit samples, plain YCbCr and CIELab are rejected with an error | none/LZW/Deflate/PackBits, 8/16/32f, multi-page, BigTIFF |
 | BMP | 1–32 bpp, RLE, V4/V5 headers | 24/32 bpp |
 | ICO | yes (BMP and PNG entries; each size is a frame) | yes |
+| AVIF | size and properties only: no picture decoding ([AVIF](avif.md)) | no |
 
 Detection is by content, not extension. `Image.Identify` and `Image.TryIdentify` report format, size, frame count and metadata without decoding pixels.

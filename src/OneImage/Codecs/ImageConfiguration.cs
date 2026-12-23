@@ -31,7 +31,10 @@ public sealed class ImageConfiguration
     /// <summary>Gets how many leading bytes format detection reads.</summary>
     internal int HeaderLength => Volatile.Read(ref _headerLength);
 
-    /// <summary>Registers a format. When two formats match the same bytes, the earlier registration wins.</summary>
+    /// <summary>
+    /// Registers a format. When two formats match the same bytes, name or extension, the earlier registration wins, except that a
+    /// built-in format whose headers only are read (AVIF) gives way to any other format, whenever that was registered.
+    /// </summary>
     /// <param name="format">The format.</param>
     /// <returns>This configuration.</returns>
     public ImageConfiguration Add(IImageFormat format)
@@ -52,15 +55,21 @@ public sealed class ImageConfiguration
     /// <returns>The format, or <see langword="null"/> if none matches.</returns>
     public IImageFormat? Detect(ReadOnlySpan<byte> header)
     {
+        IImageFormat? headerOnly = null;
         foreach (IImageFormat f in Formats)
         {
             if (f.Matches(header))
             {
-                return f;
+                if (f is not IHeaderOnlyFormat)
+                {
+                    return f;
+                }
+
+                headerOnly ??= f;
             }
         }
 
-        return null;
+        return headerOnly;
     }
 
     /// <summary>Finds a format by name (case-insensitive).</summary>
@@ -69,15 +78,21 @@ public sealed class ImageConfiguration
     public IImageFormat? FindByName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
+        IImageFormat? headerOnly = null;
         foreach (IImageFormat f in Formats)
         {
             if (string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase))
             {
-                return f;
+                if (f is not IHeaderOnlyFormat)
+                {
+                    return f;
+                }
+
+                headerOnly ??= f;
             }
         }
 
-        return null;
+        return headerOnly;
     }
 
     /// <summary>Finds a format by file extension (case-insensitive, with or without the leading dot) or by a path ending in it.</summary>
@@ -87,18 +102,24 @@ public sealed class ImageConfiguration
     {
         ArgumentNullException.ThrowIfNull(pathOrExtension);
         string ext = pathOrExtension.Contains('.', StringComparison.Ordinal) ? Path.GetExtension(pathOrExtension) : "." + pathOrExtension;
+        IImageFormat? headerOnly = null;
         foreach (IImageFormat f in Formats)
         {
             foreach (string e in f.Extensions)
             {
                 if (string.Equals(e, ext, StringComparison.OrdinalIgnoreCase))
                 {
-                    return f;
+                    if (f is not IHeaderOnlyFormat)
+                    {
+                        return f;
+                    }
+
+                    headerOnly ??= f;
                 }
             }
         }
 
-        return null;
+        return headerOnly;
     }
 
     private static ImageConfiguration CreateDefault()
@@ -122,6 +143,7 @@ internal static class DefaultCodecs
         configuration.Add(IcoFormat.Instance);
         configuration.Add(WebPFormat.Instance);
         configuration.Add(GifFormat.Instance);
+        configuration.Add(AvifFormat.Instance);
     }
 }
 

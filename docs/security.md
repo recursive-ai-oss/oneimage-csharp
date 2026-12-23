@@ -56,6 +56,11 @@ Change them per call with `LoadOptions.Limits`, or globally with
 `ImageConfiguration.Default.Limits` ([guide](guide.md#limits)). They apply to
 the add-on formats too, on top of each package's own limits.
 
+### AVIF headers
+
+`Identify` reads AVIF descriptions under `ImageLimits` and fixed bounds on
+box sizes and counts ([AVIF](avif.md#limits)).
+
 ### Photoshop files: `PsdLimits`
 
 Pass to `new PsdFormat(limits)` or set `PsdReadOptions.PsdLimits`

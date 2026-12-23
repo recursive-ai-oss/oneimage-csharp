@@ -4,7 +4,7 @@
 #   fuzz/run.sh <target> <seconds> [extra libFuzzer flags]
 #   fuzz/run.sh replay <target> <file>...        # run saved inputs once, without libFuzzer (reproduce a crash)
 #
-# Targets: jpeg inflate lzw icc exif tiff png bmp ico gif webp psd emf wmf jbig2 jpx pdf svg font breaking bidi complex brotli richtext sysfont svg-xml svg-render   (see fuzz/README.md)
+# Targets: jpeg inflate lzw icc exif tiff png bmp ico gif webp avif psd emf wmf jbig2 jpx pdf svg font breaking bidi complex brotli richtext sysfont svg-xml svg-render   (see fuzz/README.md)
 #
 # Environment (nothing is baked into the script):
 #   DOTNET             the dotnet executable (default: dotnet from PATH)
@@ -45,6 +45,7 @@ case "$target" in
   ico)     seeds=ico;         prefix='\x00'; patterns='*.ico'; maxlen=65536 ;;
   gif)     seeds=gif;         prefix='\x00'; patterns='*.gif'; maxlen=65536 ;;
   webp)    seeds='';          prefix='\x00'; patterns='';      maxlen=65536 ;;
+  avif)    seeds=avif;        prefix='';     patterns='*.avif'; maxlen=65536 ;;
   psd)     seeds=psd;         prefix='';     patterns='*.psd *.psb'; maxlen=262144 ;;
   emf)     seeds='';          prefix='';     patterns='';      maxlen=262144 ;;
   wmf)     seeds='';          prefix='';     patterns='';      maxlen=262144 ;;

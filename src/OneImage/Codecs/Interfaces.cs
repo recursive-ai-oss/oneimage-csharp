@@ -20,7 +20,7 @@ public interface IImageFormat
     /// <returns><see langword="true"/> when the signature matches.</returns>
     bool Matches(ReadOnlySpan<byte> header);
 
-    /// <summary>Gets the decoder, or <see langword="null"/> when the format is write-only.</summary>
+    /// <summary>Gets the decoder, or <see langword="null"/> when the format's pixels cannot be read (write-only, or headers only as for AVIF).</summary>
     IImageDecoder? Decoder { get; }
 
     /// <summary>Gets the encoder, or <see langword="null"/> when the format is read-only.</summary>

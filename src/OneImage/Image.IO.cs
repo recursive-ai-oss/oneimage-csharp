@@ -26,7 +26,8 @@ public sealed class LoadOptions
     /// <see cref="Image.Width"/> and <see cref="Image.Height"/> are the upright size and <see cref="ImageMetadata.Orientation"/> reads 1.
     /// The orientation is taken from <see cref="ImageMetadata.Orientation"/> when the decoder set it, otherwise from the EXIF blob.
     /// Set to <see langword="false"/> to keep the stored pixel layout and the recorded orientation. <see cref="Image.Identify(string,LoadOptions?)"/>
-    /// always reports the stored size.
+    /// always reports the stored size (for AVIF, whose rotation is part of the container and not an orientation tag, the size as
+    /// displayed: see <see cref="AvifFormat"/>).
     /// </summary>
     public bool AutoOrient { get; init; } = true;
 }
@@ -158,7 +159,7 @@ public sealed partial class Image
         return LoadFrom(new MemoryImageSource(bytes.Memory, bytes), options, cancellationToken);
     }
 
-    /// <summary>Reads the headers of an image file without decoding pixels. The size and orientation are those stored in the file: <see cref="LoadOptions.AutoOrient"/> is not applied, so a photo recorded with orientation 6 reports its sideways size. Nothing is validated beyond the headers and limits.</summary>
+    /// <summary>Reads the headers of an image file without decoding pixels. The size and orientation are those stored in the file: <see cref="LoadOptions.AutoOrient"/> is not applied, so a photo recorded with orientation 6 reports its sideways size. AVIF is the exception: it reports the size as displayed, after its crop and rotation (see <see cref="AvifFormat"/>). Nothing is validated beyond the headers and limits.</summary>
     /// <param name="path">The file.</param>
     /// <param name="options">Optional settings (<see cref="LoadOptions.Validate"/> is ignored).</param>
     /// <returns>Format, frames, metadata.</returns>
@@ -168,7 +169,7 @@ public sealed partial class Image
     {
         ArgumentNullException.ThrowIfNull(path);
         using Stream s = new FileImageSource(path).Open();
-        return Probe(s, options).Info;
+        return Probe(s, options, forPixels: false).Info;
     }
 
     /// <summary>Reads the headers of an image in a stream (stored size and orientation, as for the file overload). A seekable stream at position 0 is read in place (and rewound); otherwise the remaining bytes are copied first.</summary>
@@ -182,7 +183,7 @@ public sealed partial class Image
         {
             try
             {
-                return Probe(stream, options).Info;
+                return Probe(stream, options, forPixels: false).Info;
             }
             finally
             {
@@ -192,7 +193,7 @@ public sealed partial class Image
 
         PooledBytes bytes = PooledBytes.CopyFrom(stream);
         using var ms = new ReadOnlyMemoryStream(bytes.Memory);
-        ImageInfo info = Probe(ms, options).Info;
+        ImageInfo info = Probe(ms, options, forPixels: false).Info;
         GC.KeepAlive(bytes);
         return info;
     }
@@ -204,7 +205,7 @@ public sealed partial class Image
     public static ImageInfo Identify(ReadOnlyMemory<byte> data, LoadOptions? options = null)
     {
         using var ms = new ReadOnlyMemoryStream(data);
-        return Probe(ms, options).Info;
+        return Probe(ms, options, forPixels: false).Info;
     }
 
     /// <summary>Like <see cref="Identify(ReadOnlyMemory{byte},LoadOptions?)"/> but returns false for unrecognized, invalid or over-limit data.</summary>
@@ -386,7 +387,8 @@ public sealed partial class Image
         (IImageDecoder decoder, ImageInfo info, ImageLimits limits) probe;
         using (Stream s = source.Open())
         {
-            probe = Probe(s, options);
+            (IImageDecoder? decoder, ImageInfo info, ImageLimits limits) = Probe(s, options, forPixels: true);
+            probe = (decoder!, info, limits); // Never null when pixels are wanted.
         }
 
         var session = new DecodeSession(source, probe.decoder, probe.info, probe.limits);
@@ -434,7 +436,7 @@ public sealed partial class Image
         return metadata.TryReadExif(out ExifData? exif) && exif?.Orientation is { } o ? o : 1;
     }
 
-    private static (IImageDecoder Decoder, ImageInfo Info, ImageLimits Limits) Probe(Stream stream, LoadOptions? options)
+    private static (IImageDecoder? Decoder, ImageInfo Info, ImageLimits Limits) Probe(Stream stream, LoadOptions? options, bool forPixels)
     {
         ImageConfiguration config = options?.Configuration ?? ImageConfiguration.Default;
         ImageLimits limits = options?.Limits ?? config.Limits;
@@ -452,9 +454,25 @@ public sealed partial class Image
         }
 
         IImageFormat format = config.Detect(header.AsSpan(0, got)) ?? throw new ImageFormatException("The data is not in a recognized image format.");
-        IImageDecoder decoder = format.Decoder ?? throw new ImageOperationException($"Format '{format.Name}' has no decoder.");
-        stream.Position = 0;
-        ImageInfo info = decoder.ReadInfo(stream, limits);
+        IImageDecoder? decoder = null;
+        ImageInfo info;
+        if (format is IHeaderOnlyFormat headerOnly)
+        {
+            // Loading fails here, before the headers are read, so a damaged file gets the same answer as a good one.
+            if (forPixels)
+            {
+                throw new ImageFormatException(headerOnly.CannotDecodeMessage);
+            }
+
+            stream.Position = 0;
+            info = headerOnly.ReadInfo(stream, limits);
+        }
+        else
+        {
+            decoder = format.Decoder ?? throw new ImageOperationException($"Format '{format.Name}' has no decoder.");
+            stream.Position = 0;
+            info = decoder.ReadInfo(stream, limits);
+        }
 
         // Re-check what the decoder reported even if it already enforced the limits: this is the allocation gate.
         limits.Check(info);
