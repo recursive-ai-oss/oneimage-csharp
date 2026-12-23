@@ -11,8 +11,9 @@ such as uploads. It collects what protects you and where the evidence is.
   memory they describe is allocated.
 - **Bad input raises typed errors.** Anything else is a bug: please
   [report it](#reporting-a-vulnerability).
-- **Fuzzed.** The decoders and parsers have fuzz targets. Campaign figures are
-  published for [some of them](#published-campaign-figures), not all.
+- **Fuzzed.** The decoders and parsers have fuzz targets, and the
+  [campaign figures](#published-campaign-figures) are published, from the
+  1.0 release campaign over the core codecs to later per-format runs.
 - **Before you expose it:** the default limits are generous. Set your own,
   pass a `CancellationToken` with a timeout, and read
   [what to plan for](#what-to-plan-for).
@@ -179,6 +180,17 @@ are not a claim about every release.
 
 | Target | Duration | Executions | Findings | Record |
 |---|---|---|---|---|
+| `jpeg` | 10 min | 1.9 million | none | 1.0 release campaign |
+| `png` | 10 min | 14.3 million | none | 1.0 release campaign |
+| `gif` | 10 min | 246,000 | none | 1.0 release campaign |
+| `webp` | 10 min | 688,000 | none | 1.0 release campaign |
+| `tiff` | 10 min | 3.7 million | none | 1.0 release campaign |
+| `bmp` | 10 min | 14.9 million | none | 1.0 release campaign |
+| `ico` | 10 min | 15.4 million | none | 1.0 release campaign |
+| `inflate` | 10 min | 11.7 million | none | 1.0 release campaign |
+| `lzw` | 10 min | 22.9 million | none | 1.0 release campaign |
+| `icc` | 10 min | 177,000 | none | 1.0 release campaign |
+| `exif` | 10 min | 24.8 million | none | 1.0 release campaign |
 | `svg-xml` | 10 min | 7.2 million | see below | [SVG](svg.md#limits) |
 | `svg-render` | 10 min | 1.1 million | see below | [SVG](svg.md#limits) |
 | `svg` (path data) | 10 min | 3.7 million | see below | [SVG](svg.md#limits) |
@@ -195,8 +207,14 @@ are not a claim about every release.
 - Also recorded in the [changelog](../CHANGELOG.md): `emf`/`wmf` fuzzing found
   three ways to raise an untyped exception while drawing, and a fuzz-found font
   cost seconds to shape. All are fixed.
-- No campaign figures are published here for the other targets, including the
-  core raster codecs.
+- The 1.0 release campaign ran the eleven core targets for 10 minutes each with
+  no crash, hang or out-of-memory. An earlier first campaign over the same
+  targets found two memory problems, both fixed before 1.0: an ICC transform
+  cache without a size bound (now a byte-bounded cache) and memory kept after
+  repeated GIF decodes (a long-running test now checks steady memory).
+- No campaign figures are published for the remaining targets (`jbig2`,
+  `brotli`, `emf`/`wmf` beyond the findings above, `sysfont`, `breaking`,
+  `bidi`, `complex`, `richtext`).
 
 ## Regression files and conformance tests
 
