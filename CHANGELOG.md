@@ -4,13 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-23
+
 ### Added
 
-- `RecursiveAI.OneImage.Pdf`: `PdfRenderOptions.OmittedContent` records the images left out of a page or drawn incompletely, and `PdfRenderOptions.ThrowOnOmittedContent` makes rendering fail on a left-out image instead.
+- `RecursiveAI.OneImage.Pdf`: `PdfRenderOptions.OmittedContent` records the images left out of a page or drawn incompletely, and `PdfRenderOptions.ThrowOnOmittedContent` makes rendering fail on a left-out image instead. Each entry gives the page, the reason (over `MaxImagePixels` or another limit, damaged data, no decoder for the filter, or data that decoded only partly and was drawn as far as it went), the filter, the declared size and the object number. Without either option a page whose images were left out still renders without them, as before, which for a scanned page can mean a blank page; the defaults draw exactly as 1.13.0 did. With either option set, running out of memory while an image is decoded is thrown as `OutOfMemoryException` instead of leaving the image out. See the "Images that are left out" section of `docs/pdf.md`.
 
 ### Documentation
 
-- [docs/security.md](docs/security.md) collects what protects you when reading untrusted files: the default limits, typed errors, fuzzing and the regression tests. SECURITY.md now names the right target frameworks.
+- [docs/security.md](docs/security.md) collects what protects you when reading untrusted files: the default limits per package, typed errors, the fuzz targets and published campaign figures, and the regression files with the tests that pin them. SECURITY.md now names the right target frameworks and dependencies.
+- The SVG conformance total matches its category rows, and the PDF limits table lists `MaxFilterChain`.
 
 ## [1.13.0] - 2026-12-17
 
@@ -410,7 +413,8 @@ First release, published on NuGet as `RecursiveAI.OneImage` (namespace `OneImage
 - Depends only on the .NET base class library; NativeAOT- and trim-compatible.
 - Documentation: a guide, a migration guide from ImageSharp and System.Drawing, a comparison with other libraries, and a [performance page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.0.0/docs/performance.md) with the benchmark method and every loss.
 
-[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.8...v1.12.0
 [1.11.8]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.6...v1.11.8
