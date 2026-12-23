@@ -68,6 +68,7 @@ Flate, LZW and CCITT streams are never `Damaged`: what could be read is drawn, e
 |---|---|---|
 | frame size (`ImageLimits`) | pixels per frame, dimension | the load fails with `ImageLimitException` before anything is drawn (a 14,400 pt page at 150 dpi, a huge dpi) |
 | `MaxFileBytes` | 1 GiB | `ImageLimitException` before reading |
+| `MaxFilterChain` | 16 | the longest `/Filter` chain a stream may name; the page's content streams and reachable form and image XObjects are checked before drawing, and a longer chain throws `ImageLimitException` |
 | `MaxImagePixels` | 2²⁶ | the image is skipped without decoding (declared size is read from the dictionary) |
 | `MaxNesting` | 24 | groups, soft masks and pattern cells drawn at once; deeper content throws `ImageLimitException` |
 | `MaxClipDepth` | 4,096 | `ImageLimitException` |

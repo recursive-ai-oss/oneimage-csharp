@@ -339,9 +339,9 @@ Behavior is specified from the SVG and CSS specifications and checked against th
 | masking | 93 | 0 | 91 | 97.8% |
 | filters | 406 | 0 | 395 | 97.3% |
 | text | 383 | 0 | 289 | 75.5% |
-| **all** | 1,706 | 0 | 1,513 | 88.7% |
+| **all** | 1,706 | 0 | 1,523 | 89.3% |
 
-Masking: 87 of 93. The 6 failures: `clip/simple-case` (an `image` under a clip, 2.6% of pixels) and 5 that clip with text. All 46 `clipPath` tests that do not use text, the `clip-rule` test and all 40 `mask` tests pass.
+Masking: 91 of 93 now. When clipping and masking first landed it was 87 of 93, and the 6 failures then were `clip/simple-case` (an `image` under a clip, 2.6% of pixels) and 5 that clip with text. All 46 `clipPath` tests that do not use text, the `clip-rule` test and all 40 `mask` tests pass.
 
 The filter and text passes are tests whose result happens not to need the feature (an empty result, or an element that is skipped). Subcategories in scope for this step:
 
@@ -365,7 +365,7 @@ Of the 85 failures in these subcategories (and `fill`/`opacity`/`display` and so
 
 ### Text results
 
-The text category, rendered with the suite's own fonts, generic families as the suite sets them, `DefaultFontSize = 12` (the suite's references were made with a 12 px `medium` font; our default is 16, the browsers') and no installed fonts (`ONEIMAGE_RESVG_TESTS` pointing at the full collection). Before the text unit text passed 16 of 383; the first text unit reached 269 (70.2%) and vertical writing and `use` inheritance bring it to 279 of 383 (72.8%); the text layout fixes below (cursive spacing, `dy` in right-to-left runs, upright origin, line-box bounding box, pattern tile size) bring it to 289 (75.5%), and the whole table to 1530 of 1704 (89.8%; 1513 before). No category lost a test, and one test moved on purpose: `tspan/with-opacity` passed while the opacity of a `tspan` was ignored, as the reference ignores it, and differs now that it is applied as SVG 2 says.
+The text category, rendered with the suite's own fonts, generic families as the suite sets them, `DefaultFontSize = 12` (the suite's references were made with a 12 px `medium` font; our default is 16, the browsers') and no installed fonts (`ONEIMAGE_RESVG_TESTS` pointing at the full collection). Before the text unit text passed 16 of 383; the first text unit reached 269 (70.2%) and vertical writing and `use` inheritance bring it to 279 of 383 (72.8%); the text layout fixes below (cursive spacing, `dy` in right-to-left runs, upright origin, line-box bounding box, pattern tile size) bring it to 289 (75.5%), and the whole table to 1,523 of 1,706 (89.3%; 1,513 before). No category lost a test, and one test moved on purpose: `tspan/with-opacity` passed while the opacity of a `tspan` was ignored, as the reference ignores it, and differs now that it is applied as SVG 2 says.
 
 | subdirectory | pass / rendered |
 |---|---:|
