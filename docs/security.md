@@ -140,7 +140,8 @@ public site.
   ([SVG limits](svg.md#limits)).
 - **PDF:** a page whose images were left out renders without them. From 1.14.0,
   `PdfRenderOptions.OmittedContent` can report them and
-  `ThrowOnOmittedContent` can fail the read instead ([PDF](pdf.md)).
+  `ThrowOnOmittedContent` can fail the read instead
+  ([PDF](pdf.md#images-that-are-left-out)).
 - Codecs you register yourself run outside these protections.
 
 ## Errors
