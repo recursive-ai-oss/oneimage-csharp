@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Documentation
+
+- [docs/security.md](docs/security.md) collects what protects you when reading untrusted files: the default limits, typed errors, fuzzing and the regression tests. SECURITY.md now names the right target frameworks.
+
 ## [1.13.0] - 2026-12-17
 
 ### Added

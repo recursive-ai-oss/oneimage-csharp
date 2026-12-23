@@ -3,7 +3,11 @@
 ## Supported versions
 
 Security fixes go into the latest release. Older releases are not
-patched; upgrade to the latest. OneImage targets `net10.0`.
+patched; upgrade to the latest. The core, PSD and Web packages target
+`net8.0` and `net10.0`; the other packages target `net10.0`.
+
+[Security: reading files you did not write](docs/security.md) collects the
+limits, the fuzzing and the other evidence in one place.
 
 ## Reporting a vulnerability
 

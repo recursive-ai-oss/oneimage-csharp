@@ -403,7 +403,7 @@ clip.Save("every-other.gif");
 
 ## Limits
 
-Everything read from untrusted bytes is checked against `ImageLimits` using header values, before the allocation they guard.
+Everything read from untrusted bytes is checked against `ImageLimits` using header values, before the allocation they guard. [Security](security.md) collects the limits and the evidence behind them.
 
 | Limit | Default |
 |---|---|

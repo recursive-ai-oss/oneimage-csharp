@@ -60,6 +60,7 @@ writers, name it: `image.Save(stream, PngFormat.Instance)`.
 - [How OneImage compares](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.13.0/docs/comparison.md), including where the
   others are the better fit
 - [Benchmarks and the method](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.13.0/docs/performance.md)
+- [Security: reading files you did not write](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.13.0/docs/security.md)
 - [Changelog](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.13.0/CHANGELOG.md) and
   [security policy](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.13.0/SECURITY.md)
 
