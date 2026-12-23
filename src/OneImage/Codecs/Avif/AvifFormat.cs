@@ -5,7 +5,7 @@ namespace OneImage;
 
 /// <summary>
 /// The AVIF format (AV1 Image File Format), <b>headers only</b>: <see cref="Image.Identify(string,LoadOptions?)"/> and
-/// <c>TryIdentify</c> describe a file, but the pictures cannot be decoded yet, so <see cref="Decoder"/> and
+/// <c>TryIdentify</c> describe a file, but the pictures cannot be decoded, so <see cref="Decoder"/> and
 /// <see cref="Encoder"/> are <see langword="null"/> and every <c>Load</c> of an AVIF file throws <see cref="ImageFormatException"/>.
 /// A file is taken for AVIF when its <c>ftyp</c> box lists the brand <c>avif</c> or <c>avis</c>; HEIC files do not.
 /// <para>
@@ -50,13 +50,13 @@ public sealed class AvifFormat : IImageFormat, IHeaderOnlyFormat
     /// <summary>Gets how many leading bytes <see cref="Matches"/> looks at: an <c>ftyp</c> box with up to 32 compatible brands.</summary>
     public int HeaderLength => 144;
 
-    /// <summary>Gets <see langword="null"/>: AVIF pictures cannot be decoded yet.</summary>
+    /// <summary>Gets <see langword="null"/>: AVIF pictures cannot be decoded.</summary>
     public IImageDecoder? Decoder => null;
 
     /// <summary>Gets <see langword="null"/>: AVIF is not written.</summary>
     public IImageEncoder? Encoder => null;
 
-    string IHeaderOnlyFormat.CannotDecodeMessage => "AVIF pictures can't be decoded yet; only their size and properties can be read (Image.Identify).";
+    string IHeaderOnlyFormat.CannotDecodeMessage => "AVIF pictures can't be decoded; only their size and properties can be read (Image.Identify).";
 
     /// <inheritdoc/>
     public bool Matches(ReadOnlySpan<byte> header)

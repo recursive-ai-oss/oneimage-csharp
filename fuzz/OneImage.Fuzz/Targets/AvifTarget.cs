@@ -3,7 +3,7 @@ using System.IO;
 using OneImage;
 using OneImage.Codecs.Avif;
 
-/// <summary>AVIF headers: identify, the refusal to load, and the gathering of item data that a picture decoder would do.</summary>
+/// <summary>AVIF headers: identify, the refusal to load, and the gathering of coded item data.</summary>
 internal static class AvifTarget
 {
     public static void Run(ReadOnlySpan<byte> data)

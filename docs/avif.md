@@ -2,7 +2,7 @@
 
 OneImage reads **what an AVIF file says about its picture**, not the picture.
 `Image.Identify`, `TryIdentify` and `IdentifyAsync` work on AVIF in the default
-configuration. There is no AV1 decoder yet: every `Load`, `TryLoad` and
+configuration. There is no AV1 decoder: every `Load`, `TryLoad` and
 `Thumbnail` of an AVIF file fails at once with `ImageFormatException` (or returns
 `false`), and AVIF is not written.
 

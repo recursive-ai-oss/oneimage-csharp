@@ -116,7 +116,7 @@ public sealed class AvifTests
         byte[] data = Bytes(name);
 
         ImageFormatException error = Assert.Throws<ImageFormatException>(() => Image.Load(data));
-        Assert.Contains("can't be decoded yet", error.Message);
+        Assert.Contains("can't be decoded", error.Message);
         Assert.Throws<ImageFormatException>(() => Image.Load(PathOf(name)));
         Assert.Throws<ImageFormatException>(() => Image.Load(new MemoryStream(data)));
         await Assert.ThrowsAsync<ImageFormatException>(() => Image.LoadAsync(PathOf(name)));
@@ -124,9 +124,9 @@ public sealed class AvifTests
         Assert.False(Image.TryLoad(PathOf(name), out _));
 
         // Damage and limits do not change the answer: nothing past the signature is read.
-        Assert.Contains("can't be decoded yet", Assert.Throws<ImageFormatException>(() => Image.Load(data.AsMemory(0, 40))).Message);
+        Assert.Contains("can't be decoded", Assert.Throws<ImageFormatException>(() => Image.Load(data.AsMemory(0, 40))).Message);
         var tiny = new LoadOptions { Limits = new ImageLimits { MaxDimension = 1 } };
-        Assert.Contains("can't be decoded yet", Assert.Throws<ImageFormatException>(() => Image.Load(data, tiny)).Message);
+        Assert.Contains("can't be decoded", Assert.Throws<ImageFormatException>(() => Image.Load(data, tiny)).Message);
     }
 
     [Fact]
@@ -240,7 +240,7 @@ public sealed class AvifTests
     }
 
     [Fact]
-    public void TheDecoderCanGatherTheCodedData()
+    public void TheCodedDataCanBeGathered()
     {
         byte[] data = Bytes("alpha");
         var file = (AvifFile)Image.Identify(data).DecoderState!;

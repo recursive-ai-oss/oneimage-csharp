@@ -59,7 +59,7 @@ internal sealed class AvifImage
     public AvifImage[]? Tiles { get; init; }
 }
 
-/// <summary>What the boxes of an AVIF file say. This is what a picture decoder starts from.</summary>
+/// <summary>What the boxes of an AVIF file say, including where the coded pictures are.</summary>
 internal sealed class AvifFile
 {
     /// <summary>Gets the size as displayed.</summary>
