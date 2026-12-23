@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `RecursiveAI.OneImage.Pdf`: `PdfRenderOptions.OmittedContent` records the images left out of a page or drawn incompletely, and `PdfRenderOptions.ThrowOnOmittedContent` makes rendering fail on a left-out image instead.
+
 ## [1.13.0] - 2026-12-17
 
 ### Added

@@ -17,7 +17,7 @@ public static class PdfImageCodecs
 
     /// <summary>
     /// Gets or sets the decoder used for <c>JPXDecode</c> images. The default is OneImage's own JPEG 2000 decoder; an image that is damaged
-    /// or beyond the limits is not drawn (see <see cref="PdfFormat"/>) and the rest of the page is. Setting <see langword="null"/> draws no
+    /// or beyond the limits is not drawn (see <see cref="PdfRenderOptions.OmittedContent"/>) and the rest of the page is. Setting <see langword="null"/> draws no
     /// JPEG 2000 images: OnePDF then hands the device the undecoded data, which this package does not show.
     /// </summary>
     public static IPdfImageDecoder? Jpx
@@ -28,7 +28,7 @@ public static class PdfImageCodecs
 
     /// <summary>
     /// Gets or sets the decoder used for <c>JBIG2Decode</c> images. The default is OneImage's own JBIG2 decoder; a stream that is damaged
-    /// is not drawn (see <see cref="PdfFormat"/>) and the rest of the page is. Setting <see langword="null"/> draws no JBIG2 images.
+    /// is not drawn (see <see cref="PdfRenderOptions.OmittedContent"/>) and the rest of the page is. Setting <see langword="null"/> draws no JBIG2 images.
     /// </summary>
     public static IPdfImageDecoder? Jbig2
     {
@@ -151,9 +151,10 @@ internal sealed class DctImageDecoder : IPdfImageDecoder
         {
             return DecodeCore(request, cancellationToken);
         }
-        catch (ImageException)
+        catch (ImageException ex)
         {
             // OnePDF records the failure and shows the image as undecodable.
+            DecoderFailure.Note(ex);
             return null;
         }
     }
@@ -281,8 +282,9 @@ internal sealed class Jbig2ImageDecoder : IPdfImageDecoder
 
             return new PdfDecodedImage(page.Width, page.Height, 1, 1, page.Data);
         }
-        catch (ImageException)
+        catch (ImageException ex)
         {
+            DecoderFailure.Note(ex);
             return null;
         }
     }
@@ -308,8 +310,9 @@ internal sealed class JpxImageDecoder : IPdfImageDecoder
         {
             return DecodeCore(request.Data, cancellationToken);
         }
-        catch (ImageException)
+        catch (ImageException ex)
         {
+            DecoderFailure.Note(ex);
             return null;
         }
     }
@@ -328,6 +331,7 @@ internal sealed class JpxImageDecoder : IPdfImageDecoder
         JpxImage image = JpxCodec.Decode(data, new JpxDecodeOptions { ReductionLevels = reduction }, ct);
         if (image.Damaged || image.Width < 1 || image.Height < 1)
         {
+            DecoderFailure.Note("The JPEG 2000 data is damaged.");
             return null;
         }
 

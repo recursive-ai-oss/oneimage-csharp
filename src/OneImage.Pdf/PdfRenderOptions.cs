@@ -83,4 +83,20 @@ public sealed class PdfRenderOptions
 
     /// <summary>Gets the limits for reading the document and interpreting its content. <see langword="null"/> uses OnePDF's defaults.</summary>
     public OnePdf.PdfLimits? DocumentLimits { get; init; }
+
+    /// <summary>
+    /// Gets the log that records the images left out of a page or drawn incompletely (see <see cref="PdfOmittedReason"/>). Without it, and
+    /// without <see cref="ThrowOnOmittedContent"/>, such an image is skipped silently and a page can come out blank. It fills while pixels
+    /// are rendered, not at load. Default <see langword="null"/>: nothing is recorded.
+    /// </summary>
+    public PdfOmittedContentLog? OmittedContent { get; init; }
+
+    /// <summary>
+    /// Gets whether rendering fails on the first image that would be left out: <see cref="ImageLimitException"/> for
+    /// <see cref="PdfOmittedReason.OverImageLimit"/>, <see cref="ImageFormatException"/> for <see cref="PdfOmittedReason.Damaged"/> and
+    /// <see cref="PdfOmittedReason.NoDecoder"/>. The exception comes from the call that renders (<c>Save</c>, <c>CopyPixelsTo</c> and so
+    /// on), not from load, and its message names the page, filter, size and reason. <see cref="PdfOmittedReason.PartiallyDecoded"/> images
+    /// are drawn and never throw. Out of memory and cancellation propagate as their own exceptions. Default <see langword="false"/>.
+    /// </summary>
+    public bool ThrowOnOmittedContent { get; init; }
 }

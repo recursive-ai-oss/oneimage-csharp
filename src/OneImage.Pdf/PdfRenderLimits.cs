@@ -17,7 +17,8 @@ public sealed class PdfRenderLimits
 
     /// <summary>
     /// Gets the largest image in pixels (width times height as the file states them) that is drawn. A larger image is skipped, not
-    /// decoded, and the rest of the page is still drawn. Default 2^26 (67 million), which holds a 600 dpi scan of an A3 sheet.
+    /// decoded, and the rest of the page is still drawn (set <see cref="PdfRenderOptions.OmittedContent"/> or
+    /// <see cref="PdfRenderOptions.ThrowOnOmittedContent"/> to learn of it). Default 2^26 (67 million), which holds a 600 dpi scan of an A3 sheet.
     /// </summary>
     public long MaxImagePixels { get; init; } = 1L << 26;
 
