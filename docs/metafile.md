@@ -145,7 +145,7 @@ Files recorded by GDI+ keep their drawing in EMF+ records inside `EMR_COMMENT` r
 
 | Limit | Default | Bounds |
 |---|---|---|
-| `MaxPaintPasses` | 1,000 | Painted area as a multiple of the picture's pixels, never less than 2^29. It is estimated from the drawing commands for the size being rendered, before anything is drawn: each shape's box inside the picture and the clip, the edge rows of its path, the bitmap pixels it reads and a fixed charge per shape and glyph. |
+| `MaxPaintPasses` | 1,000 | Painted area as a multiple of the picture's pixels, never less than 2^29. It is estimated from the drawing commands for the size being rendered, before anything is drawn: what each shape covers at most inside the picture and the clip, the edge rows of its path, the bitmap pixels it reads and a fixed charge per shape and glyph. |
 
 ## Checked against Windows
 

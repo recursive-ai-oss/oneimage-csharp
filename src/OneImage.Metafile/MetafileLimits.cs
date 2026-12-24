@@ -62,7 +62,7 @@ public sealed class MetafileLimits
 
     /// <summary>
     /// Gets how many times over its own pixels a picture may be painted (default 1,000). The painted area is estimated from the drawing commands
-    /// for the size being rendered, before anything is drawn: the pixels of each shape's box inside the picture and the clip, the edge rows of
+    /// for the size being rendered, before anything is drawn: the pixels each shape covers at most inside the picture and the clip, the edge rows of
     /// its path, the pixels of the bitmaps it reads and a fixed charge for each thing drawn. It stops small files that paint the same place again
     /// and again. Never less than 2^29 is allowed, so that small pictures with ordinary content are not refused. A larger estimate throws
     /// <see cref="ImageLimitException"/> when pixels are first asked for.

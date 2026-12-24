@@ -50,6 +50,23 @@ public sealed class MetafileHonestTests
         Assert.Equal(0, r.Pixels[(100 * r.Width) + 100].A);
     }
 
+    [Theory]
+    [InlineData(1100)]
+    [InlineData(5000)]
+    public void ManyThinDiagonalShapesAreDrawn(int count)
+    {
+        // A map or a plot: every shape's box is most of the picture, and it covers a sliver of it.
+        var emf = new EmfBuilder(1000).CreateBrush(1, 0, EmfBuilder.Rgb(255, 0, 0)).Select(1).SelectStock(8);
+        for (int i = 0; i < count; i++)
+        {
+            int at = i % 50;
+            emf.Polygon(3, false, at, 0, at + 3, 0, 999, 996 - at, 999, 999 - at);
+        }
+
+        var r = Render(emf.Build(), 1000);
+        Assert.Equal(new Rgba32(255, 0, 0, 255), r.Pixels[(500 * r.Width) + 525]);
+    }
+
     [Fact]
     public void ReleasingDecodedPixelsDropsTheKeptSources()
     {
