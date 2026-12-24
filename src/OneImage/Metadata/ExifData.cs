@@ -85,7 +85,9 @@ public sealed class ExifData
         uint ifd0 = t.FirstIfd;
         seen.Add(ifd0);
         uint exifIfd = 0, gpsIfd = 0;
-        string? dateTime = null;
+        // Any number of entries may repeat a tag and point at the same long value, so a text is decoded once, after the walk,
+        // for the last entry of its tag.
+        TiffEntry? make = null, model = null, software = null, date = null;
         int? w0 = null, h0 = null;
         foreach (TiffEntry e in t.Entries(ifd0))
         {
@@ -96,16 +98,16 @@ public sealed class ExifData
                     Orientation = o is >= 1 and <= 8 ? o : null;
                     break;
                 case 0x010F:
-                    Make = t.Text(e);
+                    make = e;
                     break;
                 case 0x0110:
-                    Model = t.Text(e);
+                    model = e;
                     break;
                 case 0x0131:
-                    Software = t.Text(e);
+                    software = e;
                     break;
                 case 0x0132:
-                    dateTime = t.Text(e);
+                    date = e;
                     break;
                 case 0x0100:
                     w0 = IsShortOrLong(e) ? t.Int(e) : null;
@@ -122,7 +124,12 @@ public sealed class ExifData
             }
         }
 
-        string? original = null, digitized = null;
+        Make = Text(t, make);
+        Model = Text(t, model);
+        Software = Text(t, software);
+        string? dateTime = Text(t, date);
+
+        TiffEntry? taken = null, stored = null;
         int? px = null, py = null;
         if (exifIfd != 0 && seen.Add(exifIfd))
         {
@@ -131,10 +138,10 @@ public sealed class ExifData
                 switch (e.Tag)
                 {
                     case 0x9003:
-                        original = t.Text(e);
+                        taken = e;
                         break;
                     case 0x9004:
-                        digitized = t.Text(e);
+                        stored = e;
                         break;
                     case 0xA002:
                         px = IsShortOrLong(e) ? t.Int(e) : null;
@@ -148,11 +155,11 @@ public sealed class ExifData
 
         PixelWidth = px ?? w0;
         PixelHeight = py ?? h0;
-        CaptureTime = ParseTime(original) ?? ParseTime(digitized) ?? ParseTime(dateTime);
+        CaptureTime = ParseTime(Text(t, taken)) ?? ParseTime(Text(t, stored)) ?? ParseTime(dateTime);
 
         if (gpsIfd != 0 && seen.Add(gpsIfd))
         {
-            string? latRef = null, lonRef = null;
+            TiffEntry? latText = null, lonText = null;
             double[]? lat = null, lon = null;
             double? alt = null;
             bool below = false;
@@ -161,13 +168,13 @@ public sealed class ExifData
                 switch (e.Tag)
                 {
                     case 1:
-                        latRef = t.Text(e);
+                        latText = e;
                         break;
                     case 2:
                         lat = t.Rationals(e, 3);
                         break;
                     case 3:
-                        lonRef = t.Text(e);
+                        lonText = e;
                         break;
                     case 4:
                         lon = t.Rationals(e, 3);
@@ -181,6 +188,7 @@ public sealed class ExifData
                 }
             }
 
+            string? latRef = Text(t, latText), lonRef = Text(t, lonText);
             if (lat != null && lon != null && latRef is { Length: > 0 } && lonRef is { Length: > 0 })
             {
                 double la = lat[0] + (lat[1] / 60) + (lat[2] / 3600);
@@ -202,6 +210,8 @@ public sealed class ExifData
             }
         }
     }
+
+    private static string? Text(TiffReader t, TiffEntry? entry) => entry is { } e ? t.Text(e) : null;
 
     private static DateTime? ParseTime(string? s) =>
         s != null && DateTime.TryParseExact(s.Trim(), "yyyy:MM:dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime d) ? d : null;

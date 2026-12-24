@@ -102,6 +102,32 @@ public class MetadataTests
     }
 
     [Fact]
+    public void TextSharedByManyExifEntriesIsDecodedOnce()
+    {
+        const int Entries = 1000, Length = 100_000, Text = 8 + 2 + (12 * Entries) + 4;
+        var exif = new byte[Text + Length];
+        "II*\0"u8.CopyTo(exif);
+        BinaryPrimitives.WriteUInt32LittleEndian(exif.AsSpan(4), 8);
+        BinaryPrimitives.WriteUInt16LittleEndian(exif.AsSpan(8), Entries);
+        for (int i = 0; i < Entries; i++)
+        {
+            Span<byte> entry = exif.AsSpan(10 + (12 * i), 12);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry, 0x010F);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry[2..], 2);
+            BinaryPrimitives.WriteUInt32LittleEndian(entry[4..], Length);
+            BinaryPrimitives.WriteUInt32LittleEndian(entry[8..], Text);
+        }
+
+        exif.AsSpan(Text).Fill((byte)'a');
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        ExifData data = ExifData.Parse(exif);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(Length, data.Make!.Length);
+        Assert.InRange(allocated, 0, 2_000_000);
+    }
+
+    [Fact]
     public void AllOrientationsParse()
     {
         for (int o = 1; o <= 8; o++)
