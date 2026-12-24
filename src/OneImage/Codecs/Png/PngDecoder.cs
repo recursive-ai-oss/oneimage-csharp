@@ -25,7 +25,10 @@ internal sealed class PngDecoder : IImageDecoder
 
     public DecoderCapabilities Capabilities => DecoderCapabilities.Region;
 
-    public ImageInfo ReadInfo(Stream source, ImageLimits limits)
+    public ImageInfo ReadInfo(Stream source, ImageLimits limits) => ReadContainer(source, limits, withMetadata: true);
+
+    // A PNG inside another container (an icon entry) has no metadata of its own to report, so none is read or inflated.
+    internal static ImageInfo ReadContainer(Stream source, ImageLimits limits, bool withMetadata)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(limits);
@@ -84,7 +87,7 @@ internal sealed class PngDecoder : IImageDecoder
             Channels = colorType switch { 0 or 3 => 1, 2 => 3, 4 => 2, _ => 4 },
         };
 
-        var sc = new PngScan();
+        var sc = new PngScan { SkipMetadata = !withMetadata };
 
         while (ContainerIo.ReadUpTo(source, hdr) == 8)
         {
@@ -308,12 +311,13 @@ internal sealed class PngDecoder : IImageDecoder
 
                 break;
             case PngChunk.iCCP:
-                if (sc.Icc == null && !sc.SeenIdat && len >= 4)
+                if (!sc.SkipMetadata && !sc.SeenIcc && !sc.SeenIdat && len >= 4)
                 {
                     CheckMetadataSize(len, limits);
                     byte[]? b = ReadBodyChecked(source, len, type, length);
                     if (b != null)
                     {
+                        sc.SeenIcc = true;
                         sc.Icc = ParseIccp(b, limits);
                     }
                 }
@@ -324,7 +328,7 @@ internal sealed class PngDecoder : IImageDecoder
 
                 break;
             case PngChunk.eXIf:
-                if (sc.Exif == null && len >= 8)
+                if (!sc.SkipMetadata && sc.Exif == null && len >= 8)
                 {
                     CheckMetadataSize(len, limits);
                     byte[]? b = ReadBodyChecked(source, len, type, length);
@@ -341,7 +345,7 @@ internal sealed class PngDecoder : IImageDecoder
                 break;
             case PngChunk.iTXt:
             case PngChunk.tEXt:
-                if (sc.Xmp == null && len >= 22)
+                if (!sc.SkipMetadata && !sc.SeenXmp && len >= 22)
                 {
                     // Cheap pre-check of the keyword so unrelated text chunks are never read into memory.
                     if (HasXmpKeyword(source, bodyStart))
@@ -350,6 +354,7 @@ internal sealed class PngDecoder : IImageDecoder
                         byte[]? b = ReadBodyChecked(source, len, type, length);
                         if (b != null)
                         {
+                            sc.SeenXmp = true;
                             sc.Xmp = ParseXmp(b, type == PngChunk.iTXt, limits);
                         }
 
@@ -492,6 +497,13 @@ internal sealed class PngDecoder : IImageDecoder
         public uint NumPlays { get; set; }
 
         public bool SeenIdat { get; set; }
+
+        public bool SkipMetadata { get; set; }
+
+        // Only the first profile and the first XMP packet are looked at: a file may hold any number of damaged ones.
+        public bool SeenIcc { get; set; }
+
+        public bool SeenXmp { get; set; }
 
         public long FirstIdat { get; set; } = -1;
 

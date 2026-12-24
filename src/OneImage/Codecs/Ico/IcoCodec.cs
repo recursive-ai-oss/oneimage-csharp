@@ -170,6 +170,9 @@ internal sealed class IcoDecoder : IImageDecoder
         var entries = new Entry[count];
         var frames = new List<FrameInfo>(count);
         Span<byte> sig = stackalloc byte[8];
+
+        // Any number of entries may name the same bytes; they are parsed once.
+        var parsed = new Dictionary<(long Offset, long Size), Entry>();
         for (int i = 0; i < count; i++)
         {
             ReadOnlySpan<byte> e = dir.AsSpan(i * 16, 16);
@@ -180,13 +183,20 @@ internal sealed class IcoDecoder : IImageDecoder
                 throw new ImageFormatException("An icon entry points or runs outside the file.");
             }
 
+            if (parsed.TryGetValue((offset, size), out Entry? same))
+            {
+                entries[i] = same;
+                frames.Add(new FrameInfo(same.Width, same.Height, PixelFormat.Rgba8));
+                continue;
+            }
+
             var entry = new Entry { Offset = offset, Length = size };
             var window = new WindowStream(source, offset, size);
             ContainerIo.ReadFully(window, sig);
             window.Position = 0;
             if (sig.SequenceEqual(PngChunk.Signature))
             {
-                ImageInfo png = PngDecoder.Instance.ReadInfo(window, limits);
+                ImageInfo png = PngDecoder.ReadContainer(window, limits, withMetadata: false);
                 entry.Png = png;
                 entry.Width = png.Width;
                 entry.Height = png.Height;
@@ -200,6 +210,7 @@ internal sealed class IcoDecoder : IImageDecoder
             }
 
             entries[i] = entry;
+            parsed.Add((offset, size), entry);
             frames.Add(new FrameInfo(entry.Width, entry.Height, PixelFormat.Rgba8));
         }
 
