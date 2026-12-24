@@ -151,7 +151,7 @@ internal static class JpxCodec
             ? long.MaxValue
             : (1L << 27) + (2048L * file.Codestream.Length);
         bool damaged = cs.Truncated;
-        long[] steps = [0];
+        long[] steps = [0, 0];
         var wanted = new List<int>();
         for (int t = 0; t < siz.TileCount; t++)
         {

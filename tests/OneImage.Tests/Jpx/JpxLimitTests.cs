@@ -183,6 +183,37 @@ public class JpxLimitTests
         Assert.Equal((1, 1), (image.Width, image.Height));
     }
 
+    [Fact]
+    public void ThousandsOfTilesWithManyComponentsAndLevelsAreRefused()
+    {
+        // 4,096 tiles of one sample, 255 components, 33 resolutions: 34 million of them, in 62 KB.
+        var s = new List<byte> { 0xFF, 0x4F };
+        void Segment(int marker, List<byte> body) => s.AddRange([0xFF, (byte)marker, (byte)((body.Count + 2) >> 8), (byte)(body.Count + 2), .. body]);
+        var siz = new List<byte> { 0, 0 };
+        foreach (uint v in (uint[])[64, 64, 0, 0, 1, 1, 0, 0])
+        {
+            siz.AddRange([(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v]);
+        }
+
+        siz.AddRange([0, 255]);
+        for (int c = 0; c < 255; c++)
+        {
+            siz.AddRange([7, 1, 1]);
+        }
+
+        Segment(0x51, siz);
+        Segment(0x52, [0, 0, 0, 1, 0, 32, 4, 4, 0, 1]);
+        Segment(0x5C, [.. Enumerable.Repeat((byte)0x40, 98)]);
+        for (int t = 0; t < 4096; t++)
+        {
+            s.AddRange([0xFF, 0x90, 0, 10, (byte)(t >> 8), (byte)t, 0, 0, 0, 15, 0, 1, 0xFF, 0x93, 0]);
+        }
+
+        s.AddRange([0xFF, 0xD9]);
+        ImageLimitException e = Assert.Throws<ImageLimitException>(() => JpxCodec.Decode(s.ToArray()));
+        Assert.Contains("resolution levels", e.Message, StringComparison.Ordinal);
+    }
+
     private static byte[] EmptyWalk(int changes)
     {
         const int Components = 255;
