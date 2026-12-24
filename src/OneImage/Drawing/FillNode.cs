@@ -6,15 +6,65 @@ namespace OneImage.Drawing;
 /// <summary>Names a fill as another op (a stroke) in descriptors: the op name, the path to show, and extra parameters.</summary>
 internal sealed record FillLabel(string Name, Path Path, OpParameter[] Extra);
 
-/// <summary>A path, its transform and the image size it will be rasterized for; builds the raster once, on first use, for any number of threads.</summary>
+/// <summary>
+/// A path, its transform and the image size it will be rasterized for; builds the raster once, on first use, for any number of
+/// threads. A long stroke is built a band of tile rows at a time instead (see <see cref="StrokeRasters"/>), and the last two
+/// bands are kept. A build that is cancelled leaves nothing behind.
+/// </summary>
 internal sealed class RasterSource
 {
-    private readonly Lazy<Raster> _raster;
+    private readonly Path? _path;
+    private readonly Matrix3x2 _transform;
+    private readonly int _width, _height;
+    private readonly double _tolerance;
+    private readonly StrokeRasters? _stroke;
+    private readonly object _gate = new();
+    private Raster? _raster;
+    private (int Index, Raster Raster)? _band0, _band1;
 
-    public RasterSource(Path path, Matrix3x2 transform, int width, int height, double tolerance) =>
-        _raster = new Lazy<Raster>(() => Raster.Build(path, transform, width, height, tolerance), LazyThreadSafetyMode.ExecutionAndPublication);
+    public RasterSource(Path path, Matrix3x2 transform, int width, int height, double tolerance)
+    {
+        _path = path;
+        _transform = transform;
+        _width = width;
+        _height = height;
+        _tolerance = tolerance;
+    }
 
-    public Raster Raster => _raster.Value;
+    public RasterSource(StrokeRasters stroke) => _stroke = stroke;
+
+    /// <summary>The raster to ask about the tiles of row <paramref name="ty"/>.</summary>
+    public Raster For(int ty, CancellationToken cancel)
+    {
+        if (_stroke == null && Volatile.Read(ref _raster) is { } built)
+        {
+            return built;
+        }
+
+        lock (_gate)
+        {
+            if (_stroke == null)
+            {
+                return _raster ??= Raster.Build(_path!, _transform, _width, _height, _tolerance, cancel);
+            }
+
+            int index = _stroke.BandOf(ty);
+            if (_band0 is { } a && a.Index == index)
+            {
+                return a.Raster;
+            }
+
+            if (_band1 is { } b && b.Index == index)
+            {
+                return b.Raster;
+            }
+
+            Raster raster = _stroke.Build(index, cancel);
+            _band1 = _band0;
+            _band0 = (index, raster);
+            return raster;
+        }
+    }
 }
 
 /// <summary>
@@ -63,23 +113,26 @@ internal sealed class FillNode : Node
         }
 
         Tile? result = null;
+        scratch.Cancel = context.CancellationToken;
         try
         {
             ImageRect rect = TileRect(tx, ty);
             foreach (FillNode layer in layers)
             {
-                if (!layer._source.Raster.MayTouch(tx, ty) || (layer._clip != null && !layer._clip.Raster.MayTouch(tx, ty)))
+                Raster raster = layer._source.For(ty, context.CancellationToken);
+                Raster? clip = layer._clip?.For(ty, context.CancellationToken);
+                if (!raster.MayTouch(tx, ty) || (clip != null && !clip.MayTouch(tx, ty)))
                 {
                     continue;
                 }
 
                 FillSettings st = layer._plan.Settings;
-                if (!TileRasterizer.Rasterize(layer._source.Raster, tx, ty, rect.Width, rect.Height, scratch, st.Antialias, st.Rule))
+                if (!TileRasterizer.Rasterize(raster, tx, ty, rect.Width, rect.Height, scratch, st.Antialias, st.Rule))
                 {
                     continue;
                 }
 
-                if (layer._clip != null && !TileRasterizer.ApplyClip(layer._clip.Raster, tx, ty, rect.Width, rect.Height, scratch, st.Antialias, st.ClipRule))
+                if (clip != null && !TileRasterizer.ApplyClip(clip, tx, ty, rect.Width, rect.Height, scratch, st.Antialias, st.ClipRule))
                 {
                     continue;
                 }
@@ -201,5 +254,5 @@ internal sealed class FillSelectNode : Node
         : base(original.Width, original.Height, original.Format, descriptor, original, processed) => _source = source;
 
     protected override Tile ComputeTile(int tx, int ty, RenderContext context) =>
-        Inputs[_source.Raster.MayTouch(tx, ty) ? 1 : 0].GetTile(tx, ty, context);
+        Inputs[_source.For(ty, context.CancellationToken).MayTouch(tx, ty) ? 1 : 0].GetTile(tx, ty, context);
 }

@@ -171,7 +171,7 @@ public sealed partial class Image
     /// <summary>The first frame's node (a canvas snapshot has exactly one).</summary>
     internal Node Root => _frames[0].Node;
 
-    internal Image FillCore(Brush brush, Path path, in FillSettings s, FillLabel? label = null)
+    internal Image FillCore(Brush brush, Path path, in FillSettings s, FillLabel? label = null, Func<Node, RasterSource>? sourceFor = null)
     {
         var nodes = new Node[_frames.Length];
         var delays = new TimeSpan[nodes.Length];
@@ -186,7 +186,7 @@ public sealed partial class Image
             for (int i = 0; i < nodes.Length; i++)
             {
                 Node n = _frames[i].Node;
-                nodes[i] = new FillNode(n, new RasterSource(path, s.Transform, n.Width, n.Height, s.Tolerance), plan, FillNode.Describe("fill", brush, path, s, label), ClipSource(s, n));
+                nodes[i] = new FillNode(n, sourceFor?.Invoke(n) ?? new RasterSource(path, s.Transform, n.Width, n.Height, s.Tolerance), plan, FillNode.Describe("fill", brush, path, s, label), ClipSource(s, n));
             }
 
             return new Image(nodes, delays, LoopCount, Metadata, SourceFormat);
@@ -201,7 +201,7 @@ public sealed partial class Image
             for (int i = 0; i < nodes.Length; i++)
             {
                 Node n = _frames[i].Node;
-                nodes[i] = new FillNode(n, new RasterSource(path, s.Transform, n.Width, n.Height, s.Tolerance), plan8, FillNode.Describe("fill", brush, path, s, label), ClipSource(s, n));
+                nodes[i] = new FillNode(n, sourceFor?.Invoke(n) ?? new RasterSource(path, s.Transform, n.Width, n.Height, s.Tolerance), plan8, FillNode.Describe("fill", brush, path, s, label), ClipSource(s, n));
             }
 
             return new Image(nodes, delays, LoopCount, Metadata, SourceFormat);

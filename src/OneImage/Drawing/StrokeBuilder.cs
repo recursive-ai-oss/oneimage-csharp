@@ -33,7 +33,7 @@ internal sealed class StrokeBuilder : IDashSink
     private const double HairpinDot = -0.99;
 
     // Overlapping outlines with more verbs than this are not merged into a union (see Build).
-    private const int MaxMergeVerbs = 1 << 12;
+    internal const int MaxMergeVerbs = 1 << 12;
 
     // Figures with more segments than this keep the single outline even where the stroke is wider than a corner (a sweep outline
     // takes up to nine commands per segment, which a plot of millions of points must not).
@@ -54,6 +54,14 @@ internal sealed class StrokeBuilder : IDashSink
     private float[] _coords = new float[256];
     private int _vn, _cn;
     private bool _pendingMove;
+
+    // With a sink, each contour is handed over as soon as it is closed and its buffers are used again; the totals keep the limits
+    // and the merge decision counting the whole outline.
+    private IStrokeSink? _sink;
+    private int _verbsGone, _coordsGone, _ticks;
+    private CancellationToken _cancel;
+
+    private int TotalVerbs => _verbsGone + _vn;
     private bool _overlaps;
     private bool _overlapsWhole;
     private bool _sweep;
@@ -139,6 +147,19 @@ internal sealed class StrokeBuilder : IDashSink
 
     private const int MinCullPoints = 512;
 
+    /// <summary>
+    /// Walks the outline <see cref="Build"/> would make of the flattened path, one contour at a time: each goes to
+    /// <paramref name="sink"/> when it is closed and nothing of it is kept, so memory follows the longest contour instead of the
+    /// number of dashes and segments. The sink may also refuse a dash before it is built.
+    /// </summary>
+    /// <returns>Whether contours lie on top of each other, so the outline needs union coverage, and the number of verbs.</returns>
+    public static (bool Overlaps, int Verbs) Walk(FlatPath flat, double width, StrokeJoin join, StrokeCap cap, double miterLimit, ReadOnlySpan<float> dash, double dashOffset, double tolerance, IStrokeSink sink, CancellationToken cancel)
+    {
+        var b = new StrokeBuilder(width, join, cap, miterLimit, tolerance) { _sink = sink, _cancel = cancel };
+        b.Figures(flat, dash.Length > 0 ? new DashSplitter(dash, dashOffset) : null);
+        return (b._overlaps, b.TotalVerbs);
+    }
+
     private void Figures(FlatPath flat, DashSplitter? dasher)
     {
         int begin = 0;
@@ -157,6 +178,16 @@ internal sealed class StrokeBuilder : IDashSink
 
     void IDashSink.Dash(double[] xy, int count, bool closed, double dirX, double dirY)
     {
+        Tick();
+        if (_sink != null && !closed && _sink.Skips(xy, count, _r * Math.Max(Math.Sqrt(_miterLimitSq), 1.5), TotalVerbs, _overlaps))
+        {
+            // Counted as the plain straight dash it usually is, so the limit does not depend on what is in view.
+            Add(4, 0);
+            _vn--;
+            _verbsGone += 5;
+            return;
+        }
+
         if (closed)
         {
             Contour(xy, count, true, true, 1, 0);
@@ -744,11 +775,31 @@ internal sealed class StrokeBuilder : IDashSink
         _coords[_cn++] = (float)y3;
     }
 
-    private void Close() => Add(4, 0);
+    private void Close()
+    {
+        Add(4, 0);
+        if (_sink != null)
+        {
+            _sink.Contour(_verbs.AsSpan(0, _vn), _coords.AsSpan(0, _cn));
+            _verbsGone += _vn;
+            _coordsGone += _cn;
+            _vn = 0;
+            _cn = 0;
+        }
+    }
+
+    private void Tick()
+    {
+        if ((++_ticks & 0xFFF) == 0)
+        {
+            _cancel.ThrowIfCancellationRequested();
+        }
+    }
 
     private void Add(byte verb, int coords)
     {
-        if (_vn >= MaxVerbs || _cn + coords > MaxCoords)
+        Tick();
+        if (TotalVerbs >= MaxVerbs || _coordsGone + _cn + coords > MaxCoords)
         {
             throw new ImageLimitException("The stroke outline has too many segments.");
         }

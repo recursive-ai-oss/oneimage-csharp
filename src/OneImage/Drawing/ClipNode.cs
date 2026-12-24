@@ -25,11 +25,11 @@ internal sealed class ClipNode : Node
     }
 
     /// <summary>The path's raster, which says which tiles can differ from the original.</summary>
-    public Raster Raster => _source.Raster;
+    public Raster Raster => _source.For(0, default);
 
     protected override Tile ComputeTile(int tx, int ty, RenderContext context)
     {
-        Raster raster = _source.Raster;
+        Raster raster = _source.For(0, context.CancellationToken);
         if (!raster.MayTouch(tx, ty))
         {
             return Inputs[0].GetTile(tx, ty, context);
@@ -37,6 +37,7 @@ internal sealed class ClipNode : Node
 
         ImageRect rect = TileRect(tx, ty);
         RasterScratch scratch = RasterScratch.Rent();
+        scratch.Cancel = context.CancellationToken;
         try
         {
             if (!TileRasterizer.Rasterize(raster, tx, ty, rect.Width, rect.Height, scratch, _antialias, _rule))

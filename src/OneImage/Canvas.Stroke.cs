@@ -32,7 +32,65 @@ public sealed partial class Canvas
         ArgumentNullException.ThrowIfNull(pen);
         ArgumentNullException.ThrowIfNull(path);
         FillSettings s = FillSettings.Check(antialias, IntersectionRule.NonZero, opacity, blend, composition, linear, transform, Format, clip, clipRule);
-        FillCore(pen.Brush, path.GenerateOutlineFor(pen, transform, Width, Height), s);
+        // A long undashed stroke is already cut down to what the canvas shows; dashes are not, so they go in bands.
+        if (pen.DashPattern.IsEmpty || !TryStrokeInBands(pen, path, s, PathStrokeExtensions.ToleranceFor(transform), default))
+        {
+            FillCore(pen.Brush, path.GenerateOutlineFor(pen, transform, Width, Height), s);
+        }
+    }
+
+    /// <summary><see cref="Fill(Brush, Path, bool, IntersectionRule, float, BlendMode, AlphaComposition, bool, Matrix3x2?, Path?, IntersectionRule)"/> in normal mode, stopping when <paramref name="cancel"/> is signalled; a cancelled fill may have painted some tiles.</summary>
+    internal void FillCancellable(Brush brush, Path path, bool antialias, IntersectionRule rule, float opacity, Matrix3x2? transform, Path? clip, CancellationToken cancel)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(brush);
+        ArgumentNullException.ThrowIfNull(path);
+        FillCore(brush, path, FillSettings.Check(antialias, rule, opacity, BlendMode.Normal, AlphaComposition.SrcOver, false, transform, Format, clip), cancel);
+    }
+
+    /// <summary>
+    /// Strokes a long path without building its outline whole, stopping when <paramref name="cancel"/> is signalled. Paints the same
+    /// pixels as filling the outline <c>GenerateOutline</c> gives
+    /// with <paramref name="tolerance"/>. Returns false, having painted nothing, when the outline is small enough that the caller
+    /// should build it (and may keep it).
+    /// </summary>
+    internal bool TryStrokeLong(Brush brush, Path path, float width, StrokeJoin join, StrokeCap cap, float miterLimit, ReadOnlySpan<float> dashPattern, float dashOffset, float tolerance, bool antialias, float opacity, Matrix3x2? transform, Path? clip, CancellationToken cancel)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(path);
+        var pen = new Pen(brush, width, join, cap, miterLimit, dashPattern, dashOffset);
+        FillSettings s = FillSettings.Check(antialias, IntersectionRule.NonZero, opacity, BlendMode.Normal, AlphaComposition.SrcOver, false, transform, Format, clip);
+        return TryStrokeInBands(pen, path, s, tolerance, cancel);
+    }
+
+    private bool TryStrokeInBands(Pen pen, Path path, FillSettings s, float strokeTolerance, CancellationToken cancel)
+    {
+        // Linear light on other than 8-bit storage runs through the image pipeline, which takes a whole raster.
+        if (s.Linear && !FillPlan.CanBlendLinear8(Format))
+        {
+            return false;
+        }
+
+        StrokeRasters? stroke = StrokeRasters.TryPlan(path, pen.Width, pen.Join, pen.Cap, pen.MiterLimit, pen.DashPattern.Span, pen.DashOffset, strokeTolerance, s.Transform, Width, Height, s.Tolerance, cancel);
+        if (stroke == null)
+        {
+            return false;
+        }
+
+        if (_srcOverArithmetic != SrcOverArithmetic.Rounded)
+        {
+            s = s with { Arithmetic = _srcOverArithmetic };
+        }
+
+        Raster? clip = s.Clip == null ? null : Raster.Build(s.Clip, Matrix3x2.Identity, Width, Height, s.Tolerance, cancel);
+        for (int band = 0; band < stroke.BandCount; band++)
+        {
+            Raster raster = stroke.Build(band, cancel);
+            FillRasterized(pen.Brush, path, s, raster, clip, cancel);
+            raster.Release();
+        }
+
+        return true;
     }
 
     /// <summary>Strokes <paramref name="path"/> with a solid pen of one color and width; see <c>Draw(Pen, Path, ...)</c>. Joins are miter (limit 4), ends are butt.</summary>
