@@ -1264,15 +1264,23 @@ internal sealed partial class SceneBuilder
                 return Nothing();
             }
 
-            try
-            {
-                Image picture = Image.Load(bytes, new LoadOptions { Configuration = RasterConfig(), AutoOrient = true });
-                return new FeImage { Linear = linear, Picture = picture, Pixelated = DefinedStyle(e).Pixelated, Aspect = AspectRatio.Parse(e.Attr("preserveAspectRatio")), SubX = sx, SubY = sy, SubW = sw, SubH = sh, EmptySub = empty };
-            }
-            catch (ImageFormatException)
+            if (RasterOf(href, bytes, rasterFormatsOnly: true) is not { } source)
             {
                 return Nothing();
             }
+
+            var image = new FeImage { Linear = linear, Picture = source, Pixelated = DefinedStyle(e).Pixelated, Aspect = AspectRatio.Parse(e.Attr("preserveAspectRatio")), SubX = sx, SubY = sy, SubW = sw, SubH = sh, EmptySub = empty };
+            Affine fit = image.Aspect.Fit(0, 0, source.Image.Width, source.Image.Height, sw, sh);
+            Affine placed = deco.Ctm.Multiply(Affine.Translate(sx, sy)).Multiply(fit);
+            double dw = Math.Ceiling(Math.Sqrt((placed.A * placed.A) + (placed.B * placed.B)) * source.Image.Width);
+            double dh = Math.Ceiling(Math.Sqrt((placed.C * placed.C) + (placed.D * placed.D)) * source.Image.Height);
+            if (!empty && dw > 0 && dh > 0)
+            {
+                // Placed larger than the filter limit is refused when drawn, so there is nothing more to count here.
+                CountPixels(source, (int)Math.Min(dw, 65_535), (int)Math.Min(dh, 65_535), enlargeable: true);
+            }
+
+            return image;
         }
 
         if (href[0] != '#' || !_doc.Ids.TryGetValue(href[1..], out SvgElement? target) || IsAncestorOrSelf(target, e) || target.Name == "filter")

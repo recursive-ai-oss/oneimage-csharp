@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
@@ -540,5 +541,53 @@ public class SvgLimitsTests
     {
         Rgba32[] pixels = SvgRenderTests.Pixels(Svg("<style>.b.a{fill:#00ff00}</style><rect class='b a b a' width='20' height='20'/>"), 20);
         Assert.Equal(new Rgba32(0, 255, 0, 255), pixels[0]);
+    }
+
+    // A data: URI of a gray PNG, side x side pixels.
+    private static string Png(int side, byte level)
+    {
+        using var canvas = new Canvas(side, side, PixelFormat.Rgba8);
+        canvas.Clear(new Rgba32(level, level, level, 255));
+        using var png = new MemoryStream();
+        canvas.Snapshot().Save(png, PngFormat.Instance);
+        return "data:image/png;base64," + Convert.ToBase64String(png.ToArray());
+    }
+
+    [Theory]
+    [InlineData("image")]
+    [InlineData("feImage")]
+    public void TheSamePictureIsCountedOnce(string element)
+    {
+        string href = Png(100, 40);
+        string one = element == "image"
+            ? $"<image width='20' height='20' href='{href}'/>"
+            : $"<filter id='f{{0}}'><feImage href='{href}'/></filter><rect width='20' height='20' filter='url(#f{{0}})'/>";
+        string svg = Svg(string.Concat(Enumerable.Range(0, 20).Select(i => one.Replace("{0}", i.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))));
+        Draw(svg, With(new SvgLimits { MaxTotalImagePixels = 100 * 100 }));
+        Refused("image pixels", () => Draw(svg, With(new SvgLimits { MaxTotalImagePixels = (100 * 100) - 1 })));
+    }
+
+    [Fact]
+    public void PicturesAndTheirSizesShareOneTotal()
+    {
+        string two = Svg($"<image width='20' height='20' href='{Png(100, 40)}'/><image width='20' height='20' href='{Png(100, 80)}'/>");
+        string twoSizes = Svg($"<image width='20' height='20' href='{Png(100, 40)}'/><image width='10' height='10' href='{Png(100, 40)}'/>");
+        var enough = new SvgLimits { MaxTotalImagePixels = 2 * 100 * 100 };
+        var short_ = new SvgLimits { MaxTotalImagePixels = (2 * 100 * 100) - 1 };
+        foreach (string svg in new[] { two, twoSizes })
+        {
+            Draw(svg, With(enough));
+            Refused("image pixels total", () => Draw(svg, With(short_)));
+        }
+    }
+
+    [Fact]
+    public void ACancelledRenderDoesNotSpoilThePicture()
+    {
+        Image image = SvgRenderTests.Load(Svg($"<image width='20' height='20' href='{Png(100, 200)}'/>"));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => image.ToArray<Rgba32>(cancellationToken: cancelled.Token));
+        Assert.Equal(new Rgba32(200, 200, 200, 255), image.ToArray<Rgba32>()[210]);
     }
 }

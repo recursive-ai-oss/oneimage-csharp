@@ -150,6 +150,9 @@ internal sealed partial class SceneBuilder
             return null;
         }
 
+        (int tw, int th) = ImageRenderer.SampleSize(raster.Image.Width, raster.Image.Height, full, pixelated: false, sampleDirectly: true);
+        CountPixels(raster, tw, th);
+
         (double x0, double y0, double x1, double y1) = full.TransformRect(0, 0, iw, ih);
         var node = new RImage { Width = iw, Height = ih, Ctm = full, Raster = raster, Clip = clip, Opacity = 1, SampleDirectly = true };
         Bound(node, x0, y0, x1, y1, clip);

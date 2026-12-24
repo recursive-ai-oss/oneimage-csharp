@@ -100,13 +100,15 @@ internal static class SceneRenderer
             return;
         }
 
+        cancel.ThrowIfCancellationRequested();
+
         switch (node)
         {
             case RPath p:
                 DrawPath(canvas, p, dev);
                 break;
             case RImage image:
-                ImageRenderer.Draw(canvas, image, dev, depth, limits);
+                ImageRenderer.Draw(canvas, image, dev, depth, limits, cancel);
                 break;
             case RColorGlyph colorGlyph:
                 ColorGlyphRenderer.Draw(canvas, colorGlyph, dev);

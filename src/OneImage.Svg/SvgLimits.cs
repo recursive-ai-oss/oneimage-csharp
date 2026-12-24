@@ -41,6 +41,15 @@ public sealed class SvgLimits
     public int MaxInstances { get; init; } = 500_000;
 
     /// <summary>
+    /// Gets how many pixels of embedded raster pictures one document may ask to have decoded: the width times the height of each
+    /// distinct <c>data:</c> picture (the same data used by many elements is one picture), counted again for every further size
+    /// it is drawn at; a picture an <c>feImage</c> enlarges counts at the enlarged size. Nested SVG images and color-glyph bitmaps
+    /// share the total. It bounds both the decoding work and the memory the decoded pictures hold (4 bytes a pixel). A document
+    /// past it fails with <see cref="ImageLimitException"/> before any picture is decoded. Default 268,435,456 (2^28).
+    /// </summary>
+    public long MaxTotalImagePixels { get; init; } = 1L << 28;
+
+    /// <summary>
     /// Gets how much element content one render tree may read, counting it again every time it is read: the characters of an
     /// element's attributes and properties, plus 16 per property and per element, each time the element is instantiated, walked or
     /// referred to (by <c>use</c>, markers, masks, clips, patterns, gradients and filters). This bounds the work that

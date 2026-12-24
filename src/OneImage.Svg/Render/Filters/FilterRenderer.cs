@@ -862,8 +862,9 @@ internal static class FilterRenderer
     }
 
     // The picture scaled to its placed size in whole pixels (so its outer edge is sharp) and copied into the part of the subregion the work rectangle covers.
-    private static FilterBuffer PlacePicture(Context c, FeImage p, Image picture, PxRect rect, PxRect sub)
+    private static FilterBuffer PlacePicture(Context c, FeImage p, RasterSource source, PxRect rect, PxRect sub)
     {
+        Image picture = source.Image;
         Affine fit = p.Aspect.Fit(0, 0, picture.Width, picture.Height, p.SubW, p.SubH);
         Affine m = c.Fs.Multiply(Affine.Translate(p.SubX, p.SubY)).Multiply(fit);
         (double x0, double y0, double x1, double y1) = m.TransformRect(0, 0, picture.Width, picture.Height);
@@ -884,7 +885,12 @@ internal static class FilterRenderer
             throw new ImageLimitException("A filter image is placed larger than the filter pixel limit.");
         }
 
-        Rgba32[] scaled = picture.Resize(dest.W, dest.H, Fit.Stretch, filter: p.Pixelated ? ResamplingFilter.Nearest : ResamplingFilter.Mitchell, linear: false).ToArray<Rgba32>(cancellationToken: c.Cancel);
+        Rgba32[]? scaled = source.Prepared(dest.W, dest.H, c.Cancel, p.Pixelated ? ResamplingFilter.Nearest : ResamplingFilter.Mitchell, toSrgb: false)?.Pixels;
+        if (scaled is null)
+        {
+            return new FilterBuffer(rect, p.Linear);
+        }
+
         Rgba32[] frame = Pools<Rgba32>.Pool.Rent(rect.W * rect.H);
         try
         {

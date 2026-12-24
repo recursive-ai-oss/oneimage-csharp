@@ -97,6 +97,8 @@ internal sealed partial class SceneBuilder
     {
         public int Instances;
         public long ImageBytes;
+        public long ImagePixels;
+        public readonly Dictionary<string, RasterSource?> Rasters = new(StringComparer.Ordinal);
         public long TextChars;
         public long Content;
         public PathData.PathBudget? Paths;
@@ -423,6 +425,47 @@ internal sealed partial class SceneBuilder
         {
             throw new ImageLimitException($"The SVG reads more than {_limits.MaxInstancedContent} characters of element content, counting every copy (check use and paint references that multiply).");
         }
+    }
+
+    // Charges a size a picture is drawn at, the first time it is seen; see SvgLimits.MaxTotalImagePixels.
+    private void CountPixels(RasterSource source, int width, int height, bool enlargeable = false)
+    {
+        if (!source.CountSize(width, height, enlargeable))
+        {
+            return;
+        }
+
+        long pixels = (long)source.Image.Width * source.Image.Height;
+        if (enlargeable)
+        {
+            pixels = Math.Max(pixels, (long)width * height);
+        }
+
+        _budget.ImagePixels += pixels;
+        if (_budget.ImagePixels > _limits.MaxTotalImagePixels || _budget.ImagePixels < 0)
+        {
+            throw new ImageLimitException($"The embedded pictures of the document have more than {_limits.MaxTotalImagePixels} pixels to decode.");
+        }
+    }
+
+    // The one picture for a data: URI, however many elements carry it.
+    private RasterSource? RasterOf(string href, byte[] data, bool rasterFormatsOnly = false)
+    {
+        if (!_budget.Rasters.TryGetValue(href, out RasterSource? source))
+        {
+            try
+            {
+                source = new RasterSource(Image.Load(data, new LoadOptions { Configuration = rasterFormatsOnly ? RasterConfig() : null, Limits = _imageLimits }));
+            }
+            catch (ImageFormatException)
+            {
+                source = null;
+            }
+
+            _budget.Rasters[href] = source;
+        }
+
+        return source;
     }
 
     private void Count()
@@ -995,6 +1038,12 @@ internal sealed partial class SceneBuilder
             return;
         }
 
+        if (raster is not null)
+        {
+            (int tw, int th) = ImageRenderer.SampleSize(raster.Image.Width, raster.Image.Height, placed, st.Pixelated, sampleDirectly: false);
+            CountPixels(raster, tw, th);
+        }
+
         (double bx0, double by0, double bx1, double by1) = placed.TransformRect(0, 0, iw, ih);
         var node = new RImage
         {
@@ -1065,15 +1114,7 @@ internal sealed partial class SceneBuilder
             return scene is null ? null : new Picture(null, scene, scene.Width, scene.Height);
         }
 
-        try
-        {
-            Image raster = Image.Load(data, new LoadOptions { Limits = _imageLimits });
-            return new Picture(new RasterSource(raster), null, raster.Width, raster.Height);
-        }
-        catch (ImageFormatException)
-        {
-            return null;
-        }
+        return RasterOf(href, data) is { } source ? new Picture(source, null, source.Image.Width, source.Image.Height) : null;
     }
 
     // The render tree of a nested SVG image, sharing this document's budgets; null when the data is not a usable SVG document.
