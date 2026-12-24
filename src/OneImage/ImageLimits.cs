@@ -55,6 +55,8 @@ public sealed class ImageLimits
     /// <summary>
     /// Gets the maximum ratio of decompressed to compressed bytes that deflate and LZW decoders may produce.
     /// Decoders enforce it as they inflate; the default is just above deflate's theoretical maximum of 1032:1.
+    /// Decoded frames of an animation stay in memory up to this many times the file's size (and never less than 128 MB, or
+    /// 1 GB once a frame is read again); frames beyond that are decoded again when they are read again.
     /// </summary>
     public double MaxExpansionRatio { get; init; } = 1100;
 

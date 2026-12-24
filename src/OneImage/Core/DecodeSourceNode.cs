@@ -22,9 +22,35 @@ internal sealed class DecodeSession
     public ImageLimits Limits { get; }
 
     // What the frames of a multi-frame file hold after they are read (decoded tiles, or the row window and decoder thread of a
-    // large frame), oldest first. A file of a few KB can declare hundreds of full canvases, so only the newest stay (two at
-    // least, for encoders that compare a frame with the one before it); a frame that was let go is decoded again if read again.
-    private const long MaxRetainedFrameBytes = 128L << 20;
+    // large frame), oldest first. A file of a few KB can declare hundreds of full canvases, so what is kept grows with the
+    // file: up to MaxExpansionRatio times its size, which covers any animation whose frames hold their own pixels (deflate
+    // reaches 1032:1 at most), and never less than MinRetainedFrameBytes. Beyond that only the newest stay (two at least, for
+    // encoders that compare a frame with the one before it).
+    //
+    // A frame that was let go is decoded again if it is read again, and animation frames build on the ones before them. A
+    // caller who does that is not reading in one pass, so from then on up to RereadRetainedFrameBytes are kept, and the frames
+    // let go before the wanted one are decoded along the way: one replay serves a whole backward or random pass.
+    private const long MinRetainedFrameBytes = 128L << 20;
+    private const long RereadRetainedFrameBytes = 1L << 30;
+    private long _maxKeptBytes;
+    private bool _rereading;
+    private readonly HashSet<DecodeSourceNode> _dropped = [];
+
+    // The frames to decode, in order, before a frame that was let go and is wanted again; empty for any other frame.
+    public DecodeSourceNode[] BeforeRereading(DecodeSourceNode node)
+    {
+        lock (_kept)
+        {
+            if (!_dropped.Contains(node))
+            {
+                return [];
+            }
+
+            _rereading = true;
+            long room = (Math.Max(_maxKeptBytes, RereadRetainedFrameBytes) / Math.Max(1, node.FrameBytes)) - 1;
+            return [.. _dropped.Where(n => n.Frame < node.Frame).OrderByDescending(n => n.Frame).Take((int)Math.Min(room, int.MaxValue)).Reverse()];
+        }
+    }
     private readonly List<(DecodeSourceNode Node, long Bytes)> _kept = [];
     private long _keptBytes;
 
@@ -35,15 +61,29 @@ internal sealed class DecodeSession
             return;
         }
 
+        long max = Volatile.Read(ref _maxKeptBytes);
+        if (max == 0)
+        {
+            using Stream s = Source.Open();
+            max = Math.Max(MinRetainedFrameBytes, Saturating.ToInt64(Limits.MaxExpansionRatio * s.Length));
+            Volatile.Write(ref _maxKeptBytes, max);
+        }
+
         List<DecodeSourceNode>? dropped = null;
         lock (_kept)
         {
             Forget(node);
+            _dropped.Remove(node);
             _kept.Add((node, bytes));
             _keptBytes += bytes;
-            while (_keptBytes > MaxRetainedFrameBytes && _kept.Count > 2)
+            if (_rereading)
+            {
+                max = Math.Max(max, RereadRetainedFrameBytes);
+            }
+            while (_keptBytes > max && _kept.Count > 2)
             {
                 (dropped ??= []).Add(_kept[0].Node);
+                _dropped.Add(_kept[0].Node);
                 _keptBytes -= _kept[0].Bytes;
                 _kept.RemoveAt(0);
             }
@@ -181,6 +221,8 @@ internal sealed class DecodeSourceNode : Node
     public bool IsStreamingDecode => _streaming;
 
     public long FrameBytes => (long)Width * Height * Format.BytesPerPixel;
+
+    public int Frame => _frame;
 
     /// <summary>Gets a value indicating whether a pass that keeps every decoded row is running.</summary>
     public bool Retaining => Volatile.Read(ref _stream)?.Session.Retaining == true;
@@ -567,6 +609,17 @@ internal sealed class DecodeSourceNode : Node
             return g;
         }
 
+        foreach (DecodeSourceNode earlier in _session.BeforeRereading(this))
+        {
+            earlier.MaterializeAndKeep(cancellationToken);
+        }
+
+        return MaterializeAndKeep(cancellationToken);
+    }
+
+    private TileGrid MaterializeAndKeep(CancellationToken cancellationToken)
+    {
+        TileGrid g;
         lock (_gate)
         {
             g = MaterializeLocked(cancellationToken);
