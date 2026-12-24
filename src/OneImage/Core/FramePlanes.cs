@@ -217,10 +217,11 @@ internal sealed class FramePlanes
             {
                 if (_filledRows == 0)
                 {
-                    // The first reads went through the sliding window, which has moved on; start a fresh pass at the top.
+                    // The first reads went through the sliding window, which has moved on; start a fresh pass at the top. Whether
+                    // those reads happened to miss depends on the order their tile workers ran in, so it is worked out here instead.
                     foreach (DecodeSourceNode d in _sources)
                     {
-                        d.BeginForwardPass();
+                        d.BeginForwardPass(FillGoesBack(d));
                     }
                 }
 
@@ -265,6 +266,37 @@ internal sealed class FramePlanes
                     converter(source, Format, row, destinationFormat, rect.Width);
                 }
             }
+        }
+
+        // Whether filling from the top has to return to rows of the decode that a sliding window would have dropped by then
+        // (a rotated or vertically flipped frame). Follows the main input of each node, which is the one carrying the frame.
+        private bool FillGoesBack(DecodeSourceNode decode)
+        {
+            int furthest = 0;
+            for (int first = 0; first < _source.Height; first += ChunkRows * Tile.Size)
+            {
+                var rect = new ImageRect(0, first, _source.Width, Math.Min(ChunkRows * Tile.Size, _source.Height - first));
+                Node node = _source;
+                while (node != decode && node.Inputs.Length > 0)
+                {
+                    rect = node.RequiredInput(0, rect);
+                    node = node.Inputs[0];
+                }
+
+                if (node != decode)
+                {
+                    return false;
+                }
+
+                if (rect.Y >> Tile.Shift < furthest - StreamingSession.Keep)
+                {
+                    return true;
+                }
+
+                furthest = Math.Max(furthest, (rect.Bottom - 1) >> Tile.Shift);
+            }
+
+            return false;
         }
 
         private bool AnyRetaining()

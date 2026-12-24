@@ -57,10 +57,10 @@ public sealed class RegionCacheTests : IDisposable
         return (Image.Load(bytes, new LoadOptions { Configuration = new ImageConfiguration().Add(counter) }), counter);
     }
 
-    private static byte[] Gray(Image image, ImageRect r)
+    private static byte[] Gray(Image image, ImageRect r, int maxDegree = 0)
     {
         var buffer = new Gray8[r.Width * r.Height];
-        image.CopyPixelsTo<Gray8>(buffer, r);
+        image.CopyPixelsTo<Gray8>(buffer, r, maxDegree);
         return MemoryMarshal.AsBytes(buffer.AsSpan()).ToArray();
     }
 
@@ -76,28 +76,32 @@ public sealed class RegionCacheTests : IDisposable
         return rows;
     }
 
-    private static void AssertBandsAndRandoms(Image image, Gray8[] whole, int rounds)
+    private static void AssertBandsAndRandoms(Image image, Gray8[] whole, int rounds, int maxDegree = 0)
     {
         for (int round = 0; round < rounds; round++)
         {
             foreach (ImageRect r in RegionPatterns.Bands(image.Width, image.Height, 80))
             {
-                Assert.True(Expected(whole, image.Width, r).AsSpan().SequenceEqual(Gray(image, r)), $"band at y={r.Y}, round {round}");
+                Assert.True(Expected(whole, image.Width, r).AsSpan().SequenceEqual(Gray(image, r, maxDegree)), $"band at y={r.Y}, round {round}");
             }
 
             foreach (ImageRect r in RegionPatterns.Randoms(image.Width, image.Height, 12, 40 + round))
             {
-                Assert.True(Expected(whole, image.Width, r).AsSpan().SequenceEqual(Gray(image, r)), $"random {r}, round {round}");
+                Assert.True(Expected(whole, image.Width, r).AsSpan().SequenceEqual(Gray(image, r, maxDegree)), $"random {r}, round {round}");
             }
         }
     }
 
     [Theory]
-    [InlineData("jpeg-base", false, 1)]
-    [InlineData("jpeg-prog", true, 1)]
-    [InlineData("jpeg-base-rotated", false, 6)]
-    [InlineData("jpeg-base-rotated-ccw", false, 8)]
-    public void PageJpegBandsAndRandomReadsDecodeAtMostTwice(string name, bool progressive, int orientation)
+    [InlineData("jpeg-base", false, 1, 0)]
+    [InlineData("jpeg-base", false, 1, 1)]
+    [InlineData("jpeg-prog", true, 1, 0)]
+    [InlineData("jpeg-prog", true, 1, 1)]
+    [InlineData("jpeg-base-rotated", false, 6, 0)]
+    [InlineData("jpeg-base-rotated", false, 6, 1)]
+    [InlineData("jpeg-base-rotated-ccw", false, 8, 0)]
+    [InlineData("jpeg-base-rotated-ccw", false, 8, 1)]
+    public void PageJpegBandsAndRandomReadsDecodeAtMostTwice(string name, bool progressive, int orientation, int maxDegree)
     {
         // The real page size, with the real streaming threshold: 2480 x 3508 RGB is 26 MB.
         byte[] bytes = PageJpeg(2480, 3508, progressive, orientation);
@@ -105,11 +109,73 @@ public sealed class RegionCacheTests : IDisposable
         Gray8[] whole = Image.Load(bytes).ToArray<Gray8>();
 
         (Image image, CountingFormat counter) = LoadCounting(bytes, JpegFormat.Instance);
-        AssertBandsAndRandoms(image, whole, rounds: 2);
+        AssertBandsAndRandoms(image, whole, rounds: 2, maxDegree);
 
         // One decode for the first read (it has no way to know more reads follow) and one that fills the cache; a rotated image
-        // misses once more before its first pass keeps its rows. After that every read is a copy.
+        // may use that second decode within its first read, and the cache is then filled from it. After that every read is a copy.
         Assert.True(counter.Decodes <= 2, $"{name}: {counter.Decodes} decodes");
+    }
+
+    // How many decodes a rotated frame takes must not depend on the order its tile workers happen to run in. One thread walks the
+    // tiles left to right, which for some orientations reads the decoded rows downwards on the first read and only goes back later.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void EveryOrientationReadByOneThreadDecodesAtMostTwice(int orientation)
+    {
+        DecodeSourceNode.StreamingMinBytes = 0;
+        byte[] bytes = PageJpeg(901, 1303, progressive: false, orientation);
+        Gray8[] whole = Image.Load(bytes).ToArray<Gray8>();
+        (Image image, CountingFormat counter) = LoadCounting(bytes, JpegFormat.Instance);
+        AssertBandsAndRandoms(image, whole, rounds: 1, maxDegree: 1);
+        Assert.True(counter.Decodes <= 2, $"orientation {orientation}: {counter.Decodes} decodes");
+    }
+
+    // The same through an operation stacked on the rotated frame.
+    [Theory]
+    [InlineData(3)]
+    [InlineData(8)]
+    public void AnOperationOnARotatedFrameDecodesAtMostTwice(int orientation)
+    {
+        DecodeSourceNode.StreamingMinBytes = 0;
+        byte[] bytes = PageJpeg(901, 1303, progressive: false, orientation);
+        Gray8[] whole = Image.Load(bytes).Invert().ToArray<Gray8>();
+        (Image image, CountingFormat counter) = LoadCounting(bytes, JpegFormat.Instance);
+        AssertBandsAndRandoms(image.Invert(), whole, rounds: 1, maxDegree: 1);
+        Assert.True(counter.Decodes <= 2, $"orientation {orientation}: {counter.Decodes} decodes");
+    }
+
+    // Small crops as the first reads: the first one touches too few decoded rows to show that the frame will be read out of order.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void SmallCropsOfEveryOrientationDecodeAtMostTwice(int orientation)
+    {
+        DecodeSourceNode.StreamingMinBytes = 0;
+        byte[] bytes = PageJpeg(901, 1303, progressive: false, orientation);
+        Gray8[] whole = Image.Load(bytes).ToArray<Gray8>();
+        (Image image, CountingFormat counter) = LoadCounting(bytes, JpegFormat.Instance);
+        int w = image.Width;
+        int h = image.Height;
+        ImageRect[] crops = [new(40, 40, 60, 60), new(w - 100, 40, 60, 60), new(40, h - 100, 60, 60), new(w - 100, h - 100, 60, 60), new(40, 40, 60, 60)];
+        foreach (ImageRect r in crops)
+        {
+            Assert.True(Expected(whole, w, r).AsSpan().SequenceEqual(Gray(image, r, maxDegree: 1)), $"crop {r}");
+        }
+
+        Assert.True(counter.Decodes <= 2, $"orientation {orientation}: {counter.Decodes} decodes");
     }
 
     [Fact]
