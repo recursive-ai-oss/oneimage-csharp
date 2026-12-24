@@ -26,7 +26,10 @@ internal sealed class Jbig2Limits
     /// <summary>Gets the most bytes of symbol and pattern bitmaps the decoder keeps for later segments, summed over dictionaries.</summary>
     public long MaxRetainedBytes { get; init; } = 1L << 27;
 
-    /// <summary>Gets the most symbol instances (text region symbols, aggregated symbols) drawn in one stream.</summary>
+    /// <summary>
+    /// Gets the most symbol instances (text region symbols, aggregated symbols) drawn in one stream, counting also every symbol a
+    /// segment takes over from the dictionaries it refers to.
+    /// </summary>
     public long MaxInstances { get; init; } = 1L << 25;
 
     /// <summary>Gets the most pixels the decoder allocates and decodes in total, over all regions, symbols and planes.</summary>

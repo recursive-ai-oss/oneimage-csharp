@@ -47,6 +47,15 @@ public class Jbig2LimitTests
     }
 
     [Fact]
+    public void SymbolsTakenOverFromDictionariesCountAsInstances()
+    {
+        // T.88 Annex H, page 1: what its text region places and what its segments take over from dictionaries come to 8.
+        byte[] file = Jbig2AnnexHTests.AnnexH();
+        Jbig2Codec.DecodeFile(file, 1, null, new Jbig2Limits { MaxInstances = 8 });
+        Assert.Throws<ImageLimitException>(() => Jbig2Codec.DecodeFile(file, 1, null, new Jbig2Limits { MaxInstances = 7 }));
+    }
+
+    [Fact]
     public void SymbolDictionaryDeclaringImpossibleCountsIsRefused()
     {
         var sd = new List<byte> { 0, 0 };
