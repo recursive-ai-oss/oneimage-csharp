@@ -196,7 +196,10 @@ internal sealed class DctImageDecoder : IPdfImageDecoder
         int precision = f.Precision;
         PixelFormat format = Plan(f, headers).Format(precision);
         limits.CheckFrame(f.Width, f.Height);
-        var sink = new CollectSink(f.Width, f.Height, format);
+        int length = checked(f.Width * f.Height * format.BytesPerPixel);
+        SampleLease? lease = SampleLease.Current;
+        byte[] buffer = lease is null ? new byte[length] : SampleBuffers.Rent(length);
+        var sink = new CollectSink(f.Width, f.Height, format, buffer);
         using (var ms = new ReadOnlyMemoryStream(request.Data))
         {
             JpegDecoderCore.Decode(ms, new DecodeRequest(new ImageRect(0, 0, f.Width, f.Height)), sink, limits, ct, Plan);
@@ -207,7 +210,7 @@ internal sealed class DctImageDecoder : IPdfImageDecoder
             return null;
         }
 
-        byte[] samples = sink.Data;
+        Span<byte> samples = buffer.AsSpan(0, length);
         int bits = 8;
         if (precision > 8)
         {
@@ -219,7 +222,9 @@ internal sealed class DctImageDecoder : IPdfImageDecoder
             }
         }
 
-        return new PdfDecodedImage(f.Width, f.Height, comps, bits, samples)
+        // Only a decode that ran to the end hands its buffer on for reuse: after a failure it is left to the garbage collector.
+        lease?.Add(buffer);
+        return new PdfDecodedImage(f.Width, f.Height, comps, bits, buffer.AsMemory(0, length))
         {
             AdobeTransform = adobe >= 0 ? adobe : null,
         };
@@ -227,12 +232,12 @@ internal sealed class DctImageDecoder : IPdfImageDecoder
 
     private sealed class CollectSink : IRowSink
     {
-        public CollectSink(int width, int height, PixelFormat format)
+        public CollectSink(int width, int height, PixelFormat format, byte[] data)
         {
             Width = width;
             Height = height;
             Format = format;
-            Data = new byte[checked((long)width * height * format.BytesPerPixel)];
+            Data = data;
         }
 
         public int Width { get; }

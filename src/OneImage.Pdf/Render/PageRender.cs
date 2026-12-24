@@ -391,7 +391,10 @@ internal sealed partial class PageRender
         DecoderFailure.Clear();
         try
         {
-            return image.GetData(_decodeOptions, ct);
+            using var lease = new SampleLease();
+            PdfImageData? data = image.GetData(_decodeOptions, ct);
+            lease.Recycle(data);
+            return data;
         }
         catch (PdfLimitException ex)
         {
