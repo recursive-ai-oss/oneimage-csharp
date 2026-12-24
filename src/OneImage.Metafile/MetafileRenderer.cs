@@ -578,7 +578,14 @@ internal sealed partial class MetafileRenderer : DrawingCommandVisitor
         var key = (dib, useAlpha, keyed, keyed ? c.TransparentColor : default, c.Mask, c.Mask is null ? default : c.MaskOrigin, left, top, sw, sh);
         return SourceImageBrush(key, sw, sh, sampling, total, () =>
         {
-            byte[] all = Rgba(dib, useAlpha);
+            // A large bitmap is not kept in both forms: what is built from it is.
+            bool large = (long)sw * sh > SourceCache.LargePixels;
+            byte[] all = large ? dib.ToRgba(useAlpha) : Rgba(dib, useAlpha);
+            if (large && !keyed && c.Mask is null && sw == dib.Width && sh == dib.Height)
+            {
+                return all;
+            }
+
             var crop = new byte[sw * sh * 4];
             for (int y = 0; y < sh; y++)
             {

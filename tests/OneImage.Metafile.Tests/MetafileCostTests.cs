@@ -153,4 +153,58 @@ public sealed class MetafileCostTests
             Assert.InRange(p.G - ((y + 0.5) * 1000 / r.Height / 100 * 20), -20, 1);
         }
     }
+
+    [Fact]
+    public void AClipBuiltOfManyHolesIsCountedWithAllItsHoles()
+    {
+        byte[] Holes(int count)
+        {
+            var emf = new EmfBuilder();
+            for (int i = 0; i < count; i++)
+            {
+                emf.ExcludeClipRect(i % 50 * 2, i / 50 * 2, (i % 50 * 2) + 1, (i / 50 * 2) + 1);
+            }
+
+            return emf.Rectangle(0, 0, 99, 99).Build();
+        }
+
+        Assert.True(Cost(Holes(20), 1000, MetafileLimits.Default) < 1e8);
+        Assert.Throws<ImageLimitException>(() => Cost(Holes(2000), 1000, MetafileLimits.Default));
+    }
+
+    [Fact]
+    public void ALargeBitmapThatCannotBeKeptIsCountedForEveryTile()
+    {
+        // Two run-length bitmaps of 2^26 pixels in a few bytes, each drawn over the whole picture; only one of them can be kept.
+        byte[] Blits(int count)
+        {
+            var emf = new EmfBuilder();
+            for (int i = 0; i < count; i++)
+            {
+                var body = new byte[72 + 40 + 1024 + 4];
+                void W(int at, int v) => System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(at), v);
+                W(40 - 0, 80);
+                int[] head = [0, 0, 99, 99, 0, 0, 0, 0, 8192, 8192, 80, 40 + 1024, 80 + 40 + 1024, 2, 0, 0x00CC0020, 100, 100];
+                for (int k = 0; k < head.Length; k++)
+                {
+                    W(k * 4, head[k]);
+                }
+
+                int[] info = [40, 8192, 8192, 1 | (8 << 16), 1, 2, 0, 0, 256, 0];
+                for (int k = 0; k < info.Length; k++)
+                {
+                    W(72 + (k * 4), info[k]);
+                }
+
+                body[^3] = 1;
+                emf.Raw(81, body);
+            }
+
+            return emf.Build();
+        }
+
+        double one = Cost(Blits(1), 1000, MetafileLimits.Default);
+        Assert.InRange(one, 1L << 26, 1.2 * (1L << 26));
+        Assert.Throws<ImageLimitException>(() => Cost(Blits(2), 1000, MetafileLimits.Default));
+    }
 }

@@ -16,6 +16,9 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
 
     private const double PerShape = 256;
 
+    // What a segment of an outline costs a boolean operation, in painted pixels.
+    private const double PerClipSegment = 64;
+
     private readonly Matrix3x2 _out;
     private readonly Box _view;
     private readonly FontResolver _fonts;
@@ -27,6 +30,8 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
     private readonly Stack<(Matrix3x2 Ctm, Clip Clip)> _stack = new();
     private Matrix3x2 _ctm = Matrix3x2.Identity;
     private Clip _clip;
+    private readonly HashSet<object> _keptSources = [];
+    private long _keptPixels;
 
     private MetafilePaintCost(Matrix3x2 output, int width, int height, FontResolver fonts, MetafileLimits limits, CancellationToken ct)
     {
@@ -38,7 +43,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         _limits = limits;
         _allowed = Math.Max(Floor, (double)limits.MaxPaintPasses * width * height);
         _ct = ct;
-        _clip = new Clip(_view, 0, false);
+        _clip = new Clip(_view, 0, false, 0);
     }
 
     /// <summary>Gets the painting added up so far.</summary>
@@ -90,7 +95,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
     {
         if (command.Mode == ClipMode.Reset)
         {
-            _clip = new Clip(_view, 0, false);
+            _clip = new Clip(_view, 0, false, 0);
             return;
         }
 
@@ -100,18 +105,20 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         double work = PathWork.Estimate(path.ToDrawingPath(), m, _height);
         bool rectangle = IsRectangle(path, m);
         bool first = _clip.Work == 0;
+        double segments = path.Verbs.Count;
+        double total = _clip.Segments + segments;
         _clip = command.Mode switch
         {
-            ClipMode.Replace => new Clip(box, work, rectangle),
+            ClipMode.Replace => new Clip(box, work, rectangle, segments),
             // Two rectangles intersect to a rectangle, however many times it is done.
-            ClipMode.Intersect when rectangle && (first || _clip.IsRectangle) => new Clip(_clip.Box.Intersect(box), work, true),
-            ClipMode.Intersect => new Clip(_clip.Box.Intersect(box), _clip.Work + work, false),
-            ClipMode.Union => first ? _clip : new Clip(_clip.Box.Union(box), _clip.Work + work, false),
-            _ => new Clip(_clip.Box, _clip.Work + work, false),
+            ClipMode.Intersect when rectangle && (first || _clip.IsRectangle) => new Clip(_clip.Box.Intersect(box), work, true, segments),
+            ClipMode.Intersect => new Clip(_clip.Box.Intersect(box), _clip.Work + work, false, total),
+            ClipMode.Union => first ? _clip : new Clip(_clip.Box.Union(box), _clip.Work + work, false, total),
+            _ => new Clip(_clip.Box, _clip.Work + work, false, total),
         };
 
-        // The boolean operation walks both outlines, for every tile; that of two rectangles costs next to nothing.
-        Charge(_clip.IsRectangle ? PerShape : (PerShape + _clip.Work) * Tiles);
+        // The boolean operation walks the whole clip so far, for every tile; that of two rectangles costs next to nothing.
+        Charge(_clip.IsRectangle ? PerShape : (PerShape + _clip.Work + (PerClipSegment * _clip.Segments)) * Tiles);
     }
 
     public override void VisitOffsetClip(OffsetClipCommand command)
@@ -238,7 +245,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         {
             double w = Math.Clamp(Math.Ceiling(command.Source.Right) - Math.Floor(command.Source.Left), 0, dib.Width);
             double h = Math.Clamp(Math.Ceiling(command.Source.Bottom) - Math.Floor(command.Source.Top), 0, dib.Height);
-            Charge(w * h);
+            Source((dib, command.Source), w * h, box);
         }
 
         double weight = Brush(command.Brush, box);
@@ -274,8 +281,27 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
             return;
         }
 
-        Charge(cw * ch);
+        Source((command.Image, command.Source), cw * ch, box);
         Shape(box, 0);
+    }
+
+    // Reading a picture's source. A large one is kept between tiles while there is room; one that does not fit is built for every tile.
+    private void Source(object key, double pixels, Box box)
+    {
+        if (pixels > SourceCache.LargePixels && !_keptSources.Contains(key))
+        {
+            if (_keptPixels + pixels <= SourceCache.Capacity)
+            {
+                _keptPixels += (long)pixels;
+                _keptSources.Add(key);
+            }
+            else
+            {
+                pixels *= Math.Max(1, box.Area / (128 * 128));
+            }
+        }
+
+        Charge(pixels);
     }
 
     public override void VisitGradientFill(GradientFillCommand command)
@@ -457,5 +483,5 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
     }
 
     // The clip as far as the estimate needs it: where it can show, and the edge work its outline adds to what is drawn through it.
-    private readonly record struct Clip(Box Box, double Work, bool IsRectangle);
+    private readonly record struct Clip(Box Box, double Work, bool IsRectangle, double Segments);
 }
