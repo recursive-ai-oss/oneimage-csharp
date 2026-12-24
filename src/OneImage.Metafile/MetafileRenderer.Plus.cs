@@ -307,7 +307,11 @@ internal sealed partial class MetafileRenderer
                     i++;
                 }
 
-                b.AddPath(font.GetGlyphPath(cp).Translate((float)pen, (float)baseline));
+                if (GlyphShows((float)pen, (float)baseline, em, lm * Xf))
+                {
+                    b.AddPath(font.GetGlyphPath(cp).Translate((float)pen, (float)baseline));
+                }
+
                 pen += font.GetAdvance(cp);
             }
 
@@ -503,7 +507,7 @@ internal sealed partial class MetafileRenderer
             return;
         }
 
-        TextFont? font = PlusFontFor(c.Font, out _);
+        TextFont? font = PlusFontFor(c.Font, out double em);
         Brush? brush = ToBrush(c.Brush);
         if (font is null || brush is null || c.Text.Length == 0)
         {
@@ -512,16 +516,20 @@ internal sealed partial class MetafileRenderer
 
         var b = new PathBuilder();
         Vector2 pen = c.Origin;
+        Matrix3x2 m = (c.Transform ?? Matrix3x2.Identity) * Xf;
         for (int i = 0; i < c.Text.Length; i++)
         {
             int cp = c.Text[i];
             Vector2 at = c.Positions is { } p && i < p.Count ? p[i] : pen;
-            b.AddPath(font.GetGlyphPath(cp).Translate(at.X, at.Y));
+            if (GlyphShows(at.X, at.Y, em, m))
+            {
+                b.AddPath(font.GetGlyphPath(cp).Translate(at.X, at.Y));
+            }
+
             float adv = font.GetAdvance(cp);
             pen = c.Vertical ? at + new Vector2(0, adv) : at + new Vector2(adv, 0);
         }
 
-        Matrix3x2 m = (c.Transform ?? Matrix3x2.Identity) * Xf;
         _canvas.Fill(brush, b.Build(), _aaOption && c.Font.Quality != 3, IntersectionRule.NonZero, 1f, BlendMode.Normal, Composition, false, m, _clip, _clipRule);
     }
 }

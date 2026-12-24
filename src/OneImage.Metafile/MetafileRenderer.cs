@@ -20,6 +20,9 @@ internal sealed partial class MetafileRenderer : DrawingCommandVisitor
     private bool _aa;
     private readonly FontResolver _fonts;
     private readonly SourceCache _sources;
+
+    // Whether a clip outside the canvas may be moved onto it later (an offset-clip command).
+    private readonly bool _clipsMove;
     private readonly CancellationToken _ct;
     private readonly Stack<(Matrix3x2 Ctm, CorePath? Clip, IntersectionRule Rule)> _stack = new();
     private readonly Dictionary<DeviceIndependentBitmap, byte[]> _plain = [];
@@ -28,8 +31,9 @@ internal sealed partial class MetafileRenderer : DrawingCommandVisitor
     private CorePath? _clip;
     private IntersectionRule _clipRule = IntersectionRule.NonZero;
 
-    public MetafileRenderer(Canvas canvas, Matrix3x2 output, bool antialias, FontResolver fonts, CancellationToken ct, SourceCache? sources = null)
+    public MetafileRenderer(Canvas canvas, Matrix3x2 output, bool antialias, FontResolver fonts, CancellationToken ct, SourceCache? sources = null, bool clipsMove = true)
     {
+        _clipsMove = clipsMove;
         _sources = sources ?? new SourceCache();
         _canvas = canvas;
         _w = canvas.Width;
@@ -72,6 +76,14 @@ internal sealed partial class MetafileRenderer : DrawingCommandVisitor
         if (command.Mode == ClipMode.Reset)
         {
             _clip = null;
+            _clipRule = IntersectionRule.NonZero;
+            return;
+        }
+
+        if (command.Mode == ClipMode.Intersect && !_clipsMove && _clip is not null && (_clip.IsEmpty || Misses(command.Path, _out)))
+        {
+            // Nothing of the intersection reaches this canvas, so the outlines need not be combined.
+            _clip = MetafilePath.Empty.ToDrawingPath();
             _clipRule = IntersectionRule.NonZero;
             return;
         }
@@ -236,10 +248,13 @@ internal sealed partial class MetafileRenderer : DrawingCommandVisitor
 
     // ---- fills and strokes ---------------------------------------------------------------------------------------------
 
-    private bool Outside(MetafilePath p, double pad)
+    private bool Misses(MetafilePath? p, Matrix3x2 m) => p is null || p.IsEmpty || Outside(p, 2, m);
+
+    private bool Outside(MetafilePath p, double pad) => Outside(p, pad, Xf);
+
+    private bool Outside(MetafilePath p, double pad, Matrix3x2 m)
     {
         RectD b = p.Bounds;
-        Matrix3x2 m = Xf;
         Vector2 a = Vector2.Transform(new Vector2((float)b.Left, (float)b.Top), m), c = Vector2.Transform(new Vector2((float)b.Right, (float)b.Bottom), m);
         Vector2 d = Vector2.Transform(new Vector2((float)b.Left, (float)b.Bottom), m), e = Vector2.Transform(new Vector2((float)b.Right, (float)b.Top), m);
         float x0 = Math.Min(Math.Min(a.X, c.X), Math.Min(d.X, e.X)), x1 = Math.Max(Math.Max(a.X, c.X), Math.Max(d.X, e.X));
@@ -811,8 +826,12 @@ internal sealed partial class MetafileRenderer : DrawingCommandVisitor
             double pen = x0;
             for (int i = 0; i < cps.Count; i++)
             {
-                CorePath g = font.GetGlyphPath(cps[i].Cp);
-                b.AddPath(g.Translate((float)pen, (float)baseline));
+                if (GlyphShows((float)pen, (float)baseline, em, xf))
+                {
+                    CorePath g = font.GetGlyphPath(cps[i].Cp);
+                    b.AddPath(g.Translate((float)pen, (float)baseline));
+                }
+
                 pen += adv[i];
             }
 
@@ -835,6 +854,15 @@ internal sealed partial class MetafileRenderer : DrawingCommandVisitor
             _clip = savedClip;
             _clipRule = savedRule;
         }
+    }
+
+    // Whether a glyph with its origin here can reach the canvas: no outline reaches four em from its origin. A tile of a long page then
+    // builds only the glyphs near it.
+    private bool GlyphShows(float x, float y, double em, Matrix3x2 m)
+    {
+        Vector2 at = Vector2.Transform(new Vector2(x, y), m);
+        double reach = (4 * em * Math.Sqrt(((double)m.M11 * m.M11) + ((double)m.M12 * m.M12) + ((double)m.M21 * m.M21) + ((double)m.M22 * m.M22))) + 2;
+        return !(at.X + reach < 0 || at.Y + reach < 0 || at.X - reach > _w || at.Y - reach > _h);
     }
 
     private void Rect(RectD r, Rgba32 color)

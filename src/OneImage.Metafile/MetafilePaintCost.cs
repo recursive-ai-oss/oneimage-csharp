@@ -19,6 +19,11 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
     // What a segment of an outline costs a boolean operation, in painted pixels.
     private const double PerClipSegment = 64;
 
+    // Laying a glyph out again for a tile it does not show in costs about this many painted pixels.
+    private const double PerGlyphPerTile = 48;
+    private bool? _clipsMove;
+    private MetafileDocument? _document;
+
     private readonly Matrix3x2 _out;
     private readonly Box _view;
     private readonly FontResolver _fonts;
@@ -57,7 +62,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
     /// <summary>Throws <see cref="ImageLimitException"/> when drawing the document at this size would paint more than the limit allows.</summary>
     public static double Check(MetafileDocument doc, Matrix3x2 output, int width, int height, FontResolver fonts, MetafileLimits limits, CancellationToken ct)
     {
-        var cost = new MetafilePaintCost(output, width, height, fonts, limits, ct);
+        var cost = new MetafilePaintCost(output, width, height, fonts, limits, ct) { _document = doc };
         doc.Play(cost);
         return cost.Total;
     }
@@ -105,6 +110,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         double work = PathWork.Estimate(path.ToDrawingPath(), m, _height);
         bool rectangle = IsRectangle(path, m);
         bool first = _clip.Work == 0;
+        bool had = !first;
         double segments = path.Verbs.Count;
         double total = _clip.Segments + segments;
         _clip = command.Mode switch
@@ -117,8 +123,17 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
             _ => new Clip(_clip.Box, _clip.Work + work, false, total),
         };
 
-        // The boolean operation walks the whole clip so far, for every tile; that of two rectangles costs next to nothing.
-        Charge(_clip.IsRectangle ? PerShape : (PerShape + _clip.Work + (PerClipSegment * _clip.Segments)) * Tiles);
+        // Every tile moves the outline into place. Outlines are combined only when there is a clip already (two rectangles cost next to
+        // nothing), and an intersection only in the tiles the new outline reaches.
+        double combine = 0;
+        if (had && !_clip.IsRectangle)
+        {
+            _clipsMove ??= _document!.Commands.Any(static c => c is OffsetClipCommand);
+            double tiles = command.Mode == ClipMode.Intersect && !_clipsMove.Value ? Math.Min(Tiles, 1 + (box.Area / (128 * 128))) : Tiles;
+            combine = (PerShape + (PerClipSegment * _clip.Segments)) * tiles;
+        }
+
+        Charge(PerShape + (segments * Tiles) + combine);
     }
 
     public override void VisitOffsetClip(OffsetClipCommand command)
@@ -342,7 +357,8 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
             Shape(BoxOf([new((float)n.Left, (float)n.Top), new((float)n.Right, (float)n.Top), new((float)n.Right, (float)n.Bottom), new((float)n.Left, (float)n.Bottom)], xf).Intersect(_view), 0);
         }
 
-        Glyphs(command.Text.Length, command.Font, xf, 1);
+        // A text record is one horizontal run filled in one go, so it paints no more than a band across the picture.
+        Glyphs(command.Text.Length, command.Font, xf, 1, run: true);
     }
 
     public override void VisitDrawString(DrawStringCommand command)
@@ -367,7 +383,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         Glyphs(command.Text.Length, command.Font, xf, Brush(command.Brush, _view));
     }
 
-    private void Glyphs(int count, FontSpec font, Matrix3x2 xf, double pixelWeight)
+    private void Glyphs(int count, FontSpec font, Matrix3x2 xf, double pixelWeight, bool run = false)
     {
         if (count == 0)
         {
@@ -381,7 +397,13 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         // A glyph covers about half of its em square and its outline has a few edges over its height.
         double area = Math.Min(emX * emY / 2, _clip.Box.Area);
         double rows = 4 * Math.Min(emY, _height);
-        Charge(count * ((PerShape * Tiles) + rows + (area * pixelWeight)));
+        double painted = count * area;
+        if (run)
+        {
+            painted = Math.Min(painted, Math.Min(_clip.Box.Area, 3 * Math.Max(emX, emY) * ((double)_width + _height)));
+        }
+
+        Charge((count * (PerShape + (PerGlyphPerTile * Tiles) + rows)) + (painted * pixelWeight));
         Charge(_clip.Work);
     }
 
