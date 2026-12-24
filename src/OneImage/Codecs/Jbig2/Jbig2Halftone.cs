@@ -198,7 +198,7 @@ internal static class Jbig2Halftone
             {
                 GridPosition(p, mg, ng, out long x, out long y);
                 int v = Math.Min((int)values[(mg * p.GridWidth) + ng], patterns.Length - 1);
-                region.Compose(patterns[v], x, y, p.CombinationOperator);
+                work.ChargeComposed(region.Compose(patterns[v], x, y, p.CombinationOperator));
             }
         }
 

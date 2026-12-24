@@ -91,6 +91,28 @@ public class Jbig2LimitTests
     }
 
     [Fact]
+    public void PatternsPlacedOverOneAnotherShareOneBudget()
+    {
+        // A halftone grid with null step vectors puts all of its 65,536 cells on the same 255 x 255 pixels.
+        var s = new List<byte>();
+        s.AddRange(Page(255, 255));
+        var patterns = new List<byte> { 1, 255, 255 };
+        patterns.AddRange(U32(1));
+        patterns.AddRange(Enumerable.Repeat((byte)0xFF, 32));
+        s.AddRange(Segment(1, 16, patterns.ToArray()));
+        var h = new List<byte>();
+        h.AddRange(RegionInfo(255, 255));
+        h.Add(1); // MMR
+        h.AddRange(U32(256));
+        h.AddRange(U32(256));
+        h.AddRange(new byte[12]); // grid origin and step vectors
+        h.AddRange(Enumerable.Repeat((byte)0xFF, 32));
+        s.AddRange(Segment(2, 22, h.ToArray(), 1));
+        Refuses(s.ToArray(), new Jbig2Limits { MaxComposedPixels = 1 << 28 });
+        Jbig2Codec.Decode(s.ToArray(), ReadOnlyMemory<byte>.Empty);
+    }
+
+    [Fact]
     public void GenericRegionDeclaringFarMorePixelsThanItsDataIsRefused()
     {
         var g = new List<byte>();

@@ -209,7 +209,7 @@ internal static class Jbig2TextRegion
                     y = bottom ? si - hi + 1 : si;
                 }
 
-                region.Compose(symbol, x, y, p.CombinationOperator);
+                work.ChargeComposed(region.Compose(symbol, x, y, p.CombinationOperator));
                 if (!p.Transposed && !right)
                 {
                     curS += wi - 1;

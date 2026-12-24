@@ -122,7 +122,8 @@ internal sealed class Jbig2Bitmap
     /// Draws <paramref name="src"/> with its top left pixel at (dx, dy), combining with the operator. Parts of the
     /// source that fall outside this bitmap are ignored (T.88 6.4.5 step 3 c viii).
     /// </summary>
-    public void Compose(Jbig2Bitmap src, long dx, long dy, Jbig2CombinationOperator op)
+    /// <returns>The pixels worked on: the rows covered, times the bytes of each in eights.</returns>
+    public long Compose(Jbig2Bitmap src, long dx, long dy, Jbig2CombinationOperator op)
     {
         long x0 = Math.Max(dx, 0);
         long y0 = Math.Max(dy, 0);
@@ -130,7 +131,7 @@ internal sealed class Jbig2Bitmap
         long y1 = Math.Min(dy + src.Height, Height);
         if (x0 >= x1 || y0 >= y1)
         {
-            return;
+            return 0;
         }
 
         int ix0 = (int)x0;
@@ -168,6 +169,8 @@ internal sealed class Jbig2Bitmap
                 Data[drow + b] = (byte)r;
             }
         }
+
+        return (y1 - y0) * (lastByte - firstByte + 1) * 8;
     }
 
     /// <summary>Returns the eight bits of a row starting at pixel column <paramref name="sx"/> (which may be negative); bytes outside the row read as 0.</summary>
