@@ -76,6 +76,7 @@ Flate, LZW and CCITT streams are never `Damaged`: what could be read is drawn, e
 | `MaxPatternCopies` | 64 | further copies are not drawn into the tile |
 | `MaxCachedPixels` | 2²⁶ | finished pictures (images as drawn, pattern tiles) kept for the page; past the budget the least recently used image picture is dropped and rebuilt if needed again. A single image picture is never larger than half the budget (at least 1 Mpx): a larger one is built at that size, a little softer, once and shared. An image's decoded samples are never kept once its picture is built |
 | `MaxDecodedImagePixels` | 2²⁹ | the most image pixels one read of a page (a whole render or a region) may decode in total, counted per read (an image counts each time it is decoded); beyond it the read throws `ImageLimitException` naming the limit |
+| `MaxPaintPasses` | 1,000 | how many times over a page may paint its pixels, and never less than 2²⁹: the area of everything drawn (shapes, images, patterns, shadings, layers, with a charge for long paths, clips, meshes and calculator shadings) is added up before drawing, and beyond the bound the read throws `ImageLimitException` |
 
 OnePDF's own per-page bounds come with `DocumentLimits`. A page that makes more than `MaxDrawCallsPerPage` (2²¹) drawing calls or shows more than `MaxGlyphsPerPage` (2¹⁹) glyphs is drawn up to that point, without an exception. A stream that lists more than `MaxFilterChainLength` (32) filters is not decoded, whatever `MaxFilterChain` allows.
 
