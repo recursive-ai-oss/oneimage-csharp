@@ -64,6 +64,33 @@ public class StrokeUnionTests
     }
 
     [Fact]
+    public void AStrokeCrossingItselfVeryOftenIsNotMerged()
+    {
+        // A few hundred long segments that all cross each other: 8 KB of path, gigabytes as a geometric union.
+        var tangle = new Vector2[600];
+        for (int i = 0; i < tangle.Length; i++)
+        {
+            tangle[i] = new Vector2(i * 7919 % 1200, i * 104729 % 700);
+        }
+
+        // Back and forth along one line: nothing crosses, but every edge runs along every other.
+        var line = new Vector2[500];
+        for (int i = 0; i < line.Length; i++)
+        {
+            line[i] = new Vector2((i & 1) == 0 ? 10 + (i % 97) : 900 - (i % 89), 100);
+        }
+
+        foreach (Vector2[] points in new[] { tangle, line })
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Path outline = Path.Polyline(points).GenerateOutline(new Pen(Brush.Solid(White), 1f));
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.True(outline.UnionCoverage);
+            Assert.True(allocated < 16 << 20, $"{allocated} bytes");
+        }
+    }
+
+    [Fact]
     public void UnionCoverageFollowsTheOutline()
     {
         Path outline = Staircase(3000).GenerateOutline(new Pen(Brush.Solid(White), 1.5f, StrokeJoin.Round));
@@ -82,7 +109,7 @@ public class StrokeUnionTests
         // The same stroke twice: merged exactly, and left unmerged so that the rasterizer takes the union. Sixteen sub-scanlines
         // quantize the height of near-horizontal edges to 1/16 of a pixel, so the two agree within a few levels of 255.
         Path line = Staircase(300, 0.4f);
-        Path merged = StrokeBuilder.Build(line, width, join, StrokeCap.Butt, 4, default, 0, Path.DefaultTolerance, int.MaxValue);
+        Path merged = StrokeBuilder.Build(line, width, join, StrokeCap.Butt, 4, default, 0, Path.DefaultTolerance, int.MaxValue, mergeCrossings: int.MaxValue);
         Path unmerged = StrokeBuilder.Build(line, width, join, StrokeCap.Butt, 4, default, 0, Path.DefaultTolerance, 0);
         Assert.False(merged.UnionCoverage);
         Assert.True(unmerged.UnionCoverage);

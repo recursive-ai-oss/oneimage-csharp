@@ -35,6 +35,9 @@ internal sealed class StrokeBuilder : IDashSink
     // Overlapping outlines with more verbs than this are not merged into a union (see Build).
     internal const int MaxMergeVerbs = 1 << 12;
 
+    // ... nor outlines that cross themselves in more places than this.
+    internal const int MaxMergeCrossings = 1 << 16;
+
     // Figures with more segments than this keep the single outline even where the stroke is wider than a corner (a sweep outline
     // takes up to nine commands per segment, which a plot of millions of points must not).
     private const int MaxSweepSegments = 1 << 16;
@@ -97,7 +100,7 @@ internal sealed class StrokeBuilder : IDashSink
     /// is still taken on the size of the whole outline, so the pixels inside the box do not depend on whether it was given.
     /// </para>
     /// </summary>
-    public static Path Build(Path path, double width, StrokeJoin join, StrokeCap cap, double miterLimit, ReadOnlySpan<float> dash, double dashOffset, double tolerance, int mergeVerbs = MaxMergeVerbs, (double X0, double Y0, double X1, double Y1)? cull = null)
+    public static Path Build(Path path, double width, StrokeJoin join, StrokeCap cap, double miterLimit, ReadOnlySpan<float> dash, double dashOffset, double tolerance, int mergeVerbs = MaxMergeVerbs, (double X0, double Y0, double X1, double Y1)? cull = null, int mergeCrossings = MaxMergeCrossings)
     {
         if (!(width > 0) || path.IsEmpty)
         {
@@ -142,7 +145,7 @@ internal sealed class StrokeBuilder : IDashSink
         // has hundreds of thousands), so the outline is left as it is, flagged to take its coverage from the union at pixel level.
         // A sweep outline is never merged: its rectangles run through each other and share edges and vertices all along, which a
         // geometric union cannot settle, while the per-pixel union takes it as it is.
-        return culled || b._sweep || b._vn > mergeVerbs ? new Path(outline.Verbs, outline.Coords, unionCoverage: true) : outline.Resolve(IntersectionRule.NonZero, (float)tolerance);
+        return culled || b._sweep || b._vn > mergeVerbs || CrossesMoreThan(outline, tolerance, mergeCrossings) ? new Path(outline.Verbs, outline.Coords, unionCoverage: true) : outline.Resolve(IntersectionRule.NonZero, (float)tolerance);
     }
 
     private const int MinCullPoints = 512;
@@ -158,6 +161,64 @@ internal sealed class StrokeBuilder : IDashSink
         var b = new StrokeBuilder(width, join, cap, miterLimit, tolerance) { _sink = sink, _cancel = cancel };
         b.Figures(flat, dash.Length > 0 ? new DashSplitter(dash, dashOffset) : null);
         return (b._overlaps, b.TotalVerbs);
+    }
+
+    // The union's memory and time follow the number of places where edges cross or run along each other, which the length of a path does not show: a
+    // thousand long segments that cross each other make hundreds of thousands. Counted over the outline, stopping at the limit.
+    private static bool CrossesMoreThan(Path outline, double tolerance, int limit)
+    {
+        FlatPath flat = Flattener.Flatten(outline, Matrix3x2.Identity, tolerance, null);
+        var edges = new (float MinX, float MaxX, float X0, float Y0, float X1, float Y1)[flat.PointCount];
+        int count = 0, begin = 0;
+        for (int f = 0; f < flat.FigureCount; f++)
+        {
+            int end = flat.Ends[f];
+            for (int i = begin, previous = end - 1; i < end; previous = i++)
+            {
+                float x0 = flat.Xy[2 * previous], y0 = flat.Xy[(2 * previous) + 1], x1 = flat.Xy[2 * i], y1 = flat.Xy[(2 * i) + 1];
+                edges[count++] = (Math.Min(x0, x1), Math.Max(x0, x1), x0, y0, x1, y1);
+            }
+
+            begin = end;
+        }
+
+        Array.Sort(edges, 0, count);
+        int crossings = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var a = edges[i];
+            for (int j = i + 1; j < count && edges[j].MinX <= a.MaxX; j++)
+            {
+                var b = edges[j];
+                if (Meet(a.X0, a.Y0, a.X1, a.Y1, b.X0, b.Y0, b.X1, b.Y1) && ++crossings > limit)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // Whether two edges cross, or lie along one line with a stretch in common: either way the union has to split them.
+    private static bool Meet(double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy)
+    {
+        double ux = bx - ax, uy = by - ay, vx = dx - cx, vy = dy - cy;
+        double p = (ux * (cy - ay)) - (uy * (cx - ax)), q = (ux * (dy - ay)) - (uy * (dx - ax));
+        if (p == 0 && q == 0)
+        {
+            return Math.Abs(ux) >= Math.Abs(uy)
+                ? Math.Max(Math.Min(ax, bx), Math.Min(cx, dx)) < Math.Min(Math.Max(ax, bx), Math.Max(cx, dx))
+                : Math.Max(Math.Min(ay, by), Math.Min(cy, dy)) < Math.Min(Math.Max(ay, by), Math.Max(cy, dy));
+        }
+
+        if (!((p > 0 && q < 0) || (p < 0 && q > 0)))
+        {
+            return false;
+        }
+
+        double r = (vx * (ay - cy)) - (vy * (ax - cx)), t = (vx * (by - cy)) - (vy * (bx - cx));
+        return (r > 0 && t < 0) || (r < 0 && t > 0);
     }
 
     private void Figures(FlatPath flat, DashSplitter? dasher)
