@@ -14,9 +14,13 @@ internal sealed class FontFace
     private const int MaxCachedOutlines = 8192;
     private const int MaxCachedHinters = 16;
 
+    // A count does not bound the memory: a composite of a few bytes can have hundreds of thousands of points.
+    private const long MaxCachedCoordinates = 1 << 22;
+
     private readonly ConcurrentDictionary<int, Outline> _outlines = new();
     private readonly ConcurrentDictionary<int, HinterSlot> _hinters = new();
-    private readonly ConcurrentDictionary<(int Glyph, int Size), Outline> _hinted = new();
+    private readonly ConcurrentDictionary<(int Glyph, int Size), (Outline Outline, int Steps)> _hinted = new();
+    private long _cachedCoordinates;
     private readonly object _glyfGate = new();
     private TrueTypeGlyphs? _glyf;
     private bool _glyfRead;
@@ -139,11 +143,7 @@ internal sealed class FontFace
             throw new FontFormatException(ex.Message);
         }
 
-        if (_outlines.Count >= MaxCachedOutlines)
-        {
-            _outlines.Clear();
-        }
-
+        MakeRoom(o);
         _outlines[glyph] = o;
         return o;
     }
@@ -190,7 +190,13 @@ internal sealed class FontFace
     /// The outline grid-fitted for a pixel size by the font's TrueType instructions (y positions only). Falls back to the unhinted
     /// outline for CFF fonts, fonts without programs, sizes outside 4 to 400 and glyphs whose program fails. Cached per size.
     /// </summary>
-    public Outline GetHintedOutline(int glyph, float pixelSize)
+    public Outline GetHintedOutline(int glyph, float pixelSize) => GetHintedOutline(glyph, pixelSize, null);
+
+    /// <summary>
+    /// <see cref="GetHintedOutline(int, float)"/> within the instructions one layout may run: once <paramref name="work"/> is used up,
+    /// glyphs it has not seen are drawn unhinted. Which ones depends only on the text, never on what is cached.
+    /// </summary>
+    public Outline GetHintedOutline(int glyph, float pixelSize, HintWork? work)
     {
         if (Inner.IsCff || Inner.IsVariable || !(pixelSize >= 4 && pixelSize <= 400) || Glyf() is not { } glyf)
         {
@@ -198,29 +204,74 @@ internal sealed class FontFace
         }
 
         int sizeKey = BitConverter.SingleToInt32Bits(pixelSize);
-        if (_hinted.TryGetValue((glyph, sizeKey), out Outline? cached))
+        bool charge = work is not null && !work.Glyphs.Contains((this, glyph, sizeKey));
+        if (charge && work!.Left <= 0)
         {
-            return cached;
+            return GetOutline(glyph);
         }
 
-        if (!_hinters.TryGetValue(sizeKey, out HinterSlot? slot))
+        bool newSize = charge && work!.Sizes.Add((this, sizeKey));
+        if (!_hinted.TryGetValue((glyph, sizeKey), out (Outline Outline, int Steps) hinted) || newSize)
         {
-            slot = new HinterSlot(TrueTypeHinter.Create(UnitsPerEm, pixelSize, Inner.GetTable("fpgm"), Inner.GetTable("prep"), Inner.GetTable("cvt "), Inner.GetTable("maxp")));
-            if (_hinters.Count >= MaxCachedHinters)
+            if (!_hinters.TryGetValue(sizeKey, out HinterSlot? slot))
             {
-                _hinters.Clear();
+                slot = new HinterSlot(TrueTypeHinter.Create(UnitsPerEm, pixelSize, Inner.GetTable("fpgm"), Inner.GetTable("prep"), Inner.GetTable("cvt "), Inner.GetTable("maxp")));
+                if (_hinters.Count >= MaxCachedHinters)
+                {
+                    _hinters.Clear();
+                }
+
+                _hinters[sizeKey] = slot;
             }
 
-            _hinters[sizeKey] = slot;
+            if (newSize)
+            {
+                // A size whose setup failed is charged as the most a setup program may run.
+                work!.Left -= slot.Hinter?.SetupSteps ?? TrueTypeHinter.MaxInstructions;
+            }
+
+            if (slot.Hinter is null)
+            {
+                hinted = (GetOutline(glyph), 0);
+            }
+            else
+            {
+                Outline o = glyf.Load(glyph, slot.Hinter, out int steps);
+                hinted = (o, steps);
+            }
+
+            MakeRoom(hinted.Outline);
+            _hinted[(glyph, sizeKey)] = hinted;
         }
 
-        Outline o = slot.Hinter is null ? GetOutline(glyph) : glyf.Load(glyph, slot.Hinter);
-        if (_hinted.Count >= MaxCachedOutlines)
+        if (charge)
         {
-            _hinted.Clear();
+            work!.Glyphs.Add((this, glyph, sizeKey));
+            work.Left -= hinted.Steps;
         }
 
-        _hinted[(glyph, sizeKey)] = o;
-        return o;
+        return hinted.Outline;
     }
+
+    private void MakeRoom(Outline next)
+    {
+        if (_outlines.Count >= MaxCachedOutlines || _hinted.Count >= MaxCachedOutlines
+            || Interlocked.Add(ref _cachedCoordinates, next.Coords.Length) > MaxCachedCoordinates)
+        {
+            _outlines.Clear();
+            _hinted.Clear();
+            Interlocked.Exchange(ref _cachedCoordinates, next.Coords.Length);
+        }
+    }
+}
+
+/// <summary>The hinting one text layout has done, against the most it may do.</summary>
+internal sealed class HintWork
+{
+    /// <summary>Instructions left: far above what real text needs, and under a second of work.</summary>
+    public long Left = 1 << 26;
+
+    public readonly HashSet<(FontFace Face, int Glyph, int Size)> Glyphs = [];
+
+    public readonly HashSet<(FontFace Face, int Size)> Sizes = [];
 }

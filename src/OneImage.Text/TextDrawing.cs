@@ -39,13 +39,14 @@ public static class TextDrawing
 
         // Every fill first (plain glyphs, then color layers by layer index), then the pens: a stroke is never hidden by a later
         // layer or run.
+        long paintLeft = ColrPainter.MaxDrawPaintedPixels;
         foreach (TextPart part in parts)
         {
             Brush? b = part.Brush ?? (part.InheritBrush ? brush : null);
             if (part.Glyph is { } colorGlyph)
             {
                 // COLR version 1: the glyph's own paint graph, or its plain outline when the graph cannot be painted.
-                if (ColrPainter.TryCreateFill(colorGlyph, b, out Brush gb, out Path ga))
+                if (ColrPainter.TryCreateFill(colorGlyph, b, ref paintLeft, out Brush gb, out Path ga))
                 {
                     result = result.Fill(gb, ga, antialias, IntersectionRule.NonZero, opacity, blend, composition, linear);
                 }
@@ -108,12 +109,13 @@ public static class TextDrawing
     {
         ArgumentNullException.ThrowIfNull(canvas);
         List<TextPart> parts = Prepare(text, options, brush, pen);
+        long paintLeft = ColrPainter.MaxDrawPaintedPixels;
         foreach (TextPart part in parts)
         {
             Brush? b = part.Brush ?? (part.InheritBrush ? brush : null);
             if (part.Glyph is { } colorGlyph)
             {
-                if (ColrPainter.TryCreateFill(colorGlyph, b, out Brush gb, out Path ga))
+                if (ColrPainter.TryCreateFill(colorGlyph, b, ref paintLeft, out Brush gb, out Path ga))
                 {
                     canvas.Fill(gb, ga, antialias, IntersectionRule.NonZero, opacity, blend, composition, linear);
                 }

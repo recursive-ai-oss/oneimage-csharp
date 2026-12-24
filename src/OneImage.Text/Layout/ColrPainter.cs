@@ -30,14 +30,31 @@ internal static class ColrPainter
     private const int MaxSide = 8192;
     private const long MaxPixels = 1L << 24;
 
-    /// <summary>Paints the glyph. Returns false when it cannot (no ink, or a group too large); the caller then draws the plain outline.</summary>
+    // Every step of a paint graph can cover the whole group, and every nested layer is a group of its own.
+    private const long MaxGlyphPaintedPixels = 1L << 29;
+    private const long MaxLayerPixels = 1L << 26;
+
+    // Outline coordinates of the glyph shapes one glyph's fills may combine: clips nest, and intersecting them is not cheap.
+    private const long MaxClipCoordinates = 1 << 20;
+
+    /// <summary>Most pixels the color glyphs of one draw call may paint together; later ones are drawn as plain outlines.</summary>
+    public const long MaxDrawPaintedPixels = 1L << 30;
+
+    /// <summary>Paints one glyph on its own, within what one draw call may paint.</summary>
     public static bool TryCreateFill(ColorGlyph glyph, Brush? foreground, out Brush brush, out Path area)
+    {
+        long pixelsLeft = MaxDrawPaintedPixels;
+        return TryCreateFill(glyph, foreground, ref pixelsLeft, out brush, out area);
+    }
+
+    /// <summary>Paints the glyph. Returns false when it cannot (no ink, or a group too large); the caller then draws the plain outline.</summary>
+    public static bool TryCreateFill(ColorGlyph glyph, Brush? foreground, ref long pixelsLeft, out Brush brush, out Path area)
     {
         brush = null!;
         area = null!;
         ColrProgram prog = glyph.Program;
         ColorGlyphs colors = glyph.Face.Color!;
-        if (!Bounds(glyph, out int x0, out int y0, out int w, out int h))
+        if (!Bounds(glyph, out int x0, out int y0, out int w, out int h) || !Affordable(glyph, (long)w * h, ref pixelsLeft))
         {
             return false;
         }
@@ -83,6 +100,45 @@ internal static class ColrPainter
 
         brush = Brush.FromImage(layers[0].Snapshot(), offsetX: x0, offsetY: y0, tile: false);
         area = Path.Rectangle(x0, y0, w, h);
+        return true;
+    }
+
+    // Decided before any painting, so that a glyph is either painted whole or drawn as its plain outline.
+    private static bool Affordable(ColorGlyph glyph, long pixels, ref long pixelsLeft)
+    {
+        List<ColrOp> ops = glyph.Program.Ops;
+        long painted = pixels * Math.Max(1, ops.Count);
+        if (painted > MaxGlyphPaintedPixels || painted > pixelsLeft)
+        {
+            return false;
+        }
+
+        int depth = 1;
+        int deepest = 1;
+        long coordinates = 0;
+        foreach (ColrOp op in ops)
+        {
+            if (op.Kind == ColrOpKind.PushLayer)
+            {
+                deepest = Math.Max(deepest, ++depth);
+            }
+            else if (op.Kind is ColrOpKind.Merge or ColrOpKind.PopOver)
+            {
+                depth--;
+            }
+
+            for (ColrClip? c = op.Clip; c is not null && coordinates <= MaxClipCoordinates; c = c.Parent)
+            {
+                coordinates += glyph.Face.GetOutline(c.Glyph).Coords.Length;
+            }
+        }
+
+        if (deepest * pixels > MaxLayerPixels || coordinates > MaxClipCoordinates)
+        {
+            return false;
+        }
+
+        pixelsLeft -= painted;
         return true;
     }
 
@@ -490,10 +546,20 @@ internal sealed class SweepGradientBrush : Brush
         }
         else
         {
+            // The first stop at or past t, by halving: a color line can hold a thousand stops.
             int i = 1;
-            while (_pos[i] < t)
+            int end = n - 1;
+            while (i < end)
             {
-                i++;
+                int mid = (i + end) >> 1;
+                if (_pos[mid] < t)
+                {
+                    i = mid + 1;
+                }
+                else
+                {
+                    end = mid;
+                }
             }
 
             float span = _pos[i] - _pos[i - 1];

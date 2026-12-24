@@ -73,6 +73,14 @@ internal sealed partial class ColorGlyphs
     /// <summary>Deepest nesting of paints.</summary>
     public const int MaxPaintDepth = 64;
 
+    /// <summary>Most gradient stops the fills of one glyph may hold together; paints can share one long color line.</summary>
+    private const int MaxGlyphStops = 1 << 16;
+
+    /// <summary>Paint steps kept in the cache over all glyphs; many glyphs can point at one large graph.</summary>
+    private const int MaxCachedOps = 1 << 17;
+
+    private long _cachedOps;
+
     private int _paintGraphCount;
     private int _baseListOffset;
     private int _layerListOffset;
@@ -179,9 +187,10 @@ internal sealed partial class ColorGlyphs
             // A damaged graph is ignored; the glyph falls back to its layers or its outline.
         }
 
-        if (_programs.Count > 4096)
+        if (_programs.Count > 4096 || Interlocked.Add(ref _cachedOps, p?.Ops.Count ?? 0) > MaxCachedOps)
         {
             _programs.Clear();
+            Interlocked.Exchange(ref _cachedOps, p?.Ops.Count ?? 0);
         }
 
         _programs[glyph] = p;
@@ -222,9 +231,22 @@ internal sealed partial class ColorGlyphs
         var stack = new Stack<Task>();
         stack.Push(new Task(root, new PState(Matrix3x2.Identity, null, 0), null));
         int nodes = 0;
+        int stops = 0;
+        int counted = 0;
         while (stack.Count > 0)
         {
             Task t = stack.Pop();
+            // The stops of the fills emitted so far.
+            for (; counted < program.Ops.Count; counted++)
+            {
+                stops += program.Ops[counted].Stops.Length;
+            }
+
+            if (stops > MaxGlyphStops)
+            {
+                return null;
+            }
+
             if (t.Emit is not null)
             {
                 program.Ops.Add(t.Emit);

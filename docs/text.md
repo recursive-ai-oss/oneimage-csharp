@@ -206,8 +206,11 @@ Fonts with a `COLR` version 1 table (`BaseGlyphList`, `LayerList`, optional `Cli
 - **Not applied in vertical modes:** bidirectional reordering, decorations and text on a path.
 - **Agreement.** Against SixLabors.Fonts 2.1.3 on the CJK and Latin test fonts, all five non-default modes, wrapping off and at 100 px, at 40 and 24 px: 296 of 296 measurement and per-character ink cases within 0.02-0.03 px; 432 of 432 alignment cases (3 x 3 x 3 alignments, two wraps, two texts, four vertical modes).
 - **Differences.** (1) In the mixed modes, when one column holds both upright and rotated characters, the reference widens the column by 0.282 em with the CJK test font (24 cases; cause not derived); ours keeps the column at the line pitch. (2) Wrapped CJK text: the reference ends a line one opportunity early after an ideograph, as in horizontal text (see above). (3) The behavior listed under "Not applied".
+- **Limits.** A paint graph is refused past 4,096 paints, 64 levels or 65,536 gradient stops. A glyph whose graph would paint more than 2^29 pixels over its steps, hold more than 2^26 pixels of nested layers or combine more than 2^20 outline coordinates of clip shapes is drawn as its plain outline, and so are color glyphs past 2^30 painted pixels in one draw call or 2^20 paint steps and layers in one layout.
 
 ## Hinting
+
+One layout runs at most 2^26 hinting instructions over its distinct glyphs and sizes (instructions that walk a whole zone count the points they visit); glyphs past that are drawn unhinted.
 
 `TextOptions.HintingMode` is `None` by default. `HintingMode.Standard` grid-fits TrueType glyphs at the drawing size by running the font's own instructions (`fpgm`, `prep`, `cvt `, glyph programs), in safe code, with the rules of backward-compatible rendering as DirectWrite does for grayscale text: only y positions move, `GETINFO` reports interpreter version 40, and no point moves after both `IUP` instructions have run.
 

@@ -30,11 +30,15 @@ internal sealed class TrueTypeGlyphs
     }
 
     /// <summary>Loads and converts one glyph. Out-of-range ids and empty glyphs give <see cref="Outline.Empty"/>.</summary>
-    public Outline Load(int glyphId, TrueTypeHinter? hinter = null)
+    public Outline Load(int glyphId, TrueTypeHinter? hinter = null) => Load(glyphId, hinter, out _);
+
+    /// <summary><see cref="Load(int, TrueTypeHinter?)"/>, also reporting the instructions the glyph's programs used.</summary>
+    public Outline Load(int glyphId, TrueTypeHinter? hinter, out int steps)
     {
         var pts = new PointBuffer();
         TrueTypeHinter.HintBudget? budget = hinter is null ? null : new TrueTypeHinter.HintBudget();
         bool found = Append(pts, glyphId, hinter, budget);
+        steps = budget?.Used ?? 0;
         if (budget is { Exhausted: true })
         {
             // The glyph's programs together ran past the shared budget: draw it from its plain outline, whichever components were
