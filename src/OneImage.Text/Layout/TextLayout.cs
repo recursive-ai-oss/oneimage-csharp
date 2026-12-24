@@ -1571,6 +1571,9 @@ internal sealed class TextLayout
         var paintGraphs = new List<TextPart>();
         HintWork? hintWork = _hinting ? new HintWork() : null;
 
+        // Paint steps and layers of the color glyphs: a few bytes can give each glyph thousands. Past this they are drawn plain.
+        long colorWork = 1 << 20;
+
         PathBuilder For(PaintKey key)
         {
             if (!builders.TryGetValue(key, out PathBuilder? b))
@@ -1597,7 +1600,15 @@ internal sealed class TextLayout
                 }
 
                 GlyphStyle st = Styles[g.Style];
-                if (colorPalette >= 0 && st.Face.Color is { HasPaintGraphs: true } graphs && graphs.GetProgram(g.GlyphId) is { } program)
+                ColrProgram? program = null;
+                if (colorPalette >= 0 && colorWork > 0 && st.Face.Color is { HasPaintGraphs: true } graphs && graphs.HasPaintGraph(g.GlyphId))
+                {
+                    // A graph that is refused cost as much as the largest one that is accepted.
+                    program = graphs.GetProgram(g.GlyphId);
+                    colorWork -= program?.Ops.Count ?? ColorGlyphs.MaxPaintNodes;
+                }
+
+                if (program is not null)
                 {
                     // A COLR version 1 glyph: painted from its graph; the plain outline stands in if that cannot be done.
                     Matrix3x2 gm = GlyphMatrix(l, k, st, route);
@@ -1608,8 +1619,9 @@ internal sealed class TextLayout
                     continue;
                 }
 
-                if (colorPalette >= 0 && st.Face.Color is { } colors && colors.TryGetLayers(g.GlyphId, out int firstLayer, out int layerCount))
+                if (colorPalette >= 0 && colorWork > 0 && st.Face.Color is { } colors && colors.TryGetLayers(g.GlyphId, out int firstLayer, out int layerCount))
                 {
+                    colorWork -= layerCount;
                     Matrix3x2 m = GlyphMatrix(l, k, st, route);
                     for (int j = 0; j < layerCount; j++)
                     {

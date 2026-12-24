@@ -295,6 +295,34 @@ public class ColrV1Tests
     }
 
     [Fact]
+    public void PaintsSharingOneLongColorLineAreRefused()
+    {
+        // 255 gradients over the same 1,024 stops: a quarter of a million stops from 7 KB.
+        FontFace face = WithColr(g =>
+        {
+            var t = new byte[1090 + 3 + (6 * 1024)];
+            Header(34, 50).CopyTo(t, 0);
+            t[37] = 1;
+            t[38] = (byte)(g >> 8);
+            t[39] = (byte)g;
+            t[43] = 10;
+            t[44] = 1;                      // PaintColrLayers
+            t[45] = 255;
+            t[53] = 255;
+            for (int i = 0; i < 255; i++)
+            {
+                t[54 + (4 * i) + 2] = (byte)(1024 >> 8);
+            }
+
+            t[1074] = 4;                    // PaintLinearGradient, its color line right after it
+            t[1077] = 16;
+            t[1091] = (byte)(1024 >> 8);
+            return t;
+        });
+        Assert.Null(face.Color!.GetProgram(face.GetGlyphIndex(0xF0100)));
+    }
+
+    [Fact]
     public void TruncatedTablesAreIgnored()
     {
         // A table that ends in the middle of a paint: the glyph has no usable graph and draws as its outline.
