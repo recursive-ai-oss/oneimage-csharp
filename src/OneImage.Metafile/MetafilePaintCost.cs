@@ -16,6 +16,9 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
 
     private const double PerShape = 256;
 
+    // What a segment of an outline costs a boolean operation, in painted pixels.
+    private const double PerClipSegment = 64;
+
     private readonly Matrix3x2 _out;
     private readonly Box _view;
     private readonly FontResolver _fonts;
@@ -27,6 +30,8 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
     private readonly Stack<(Matrix3x2 Ctm, Clip Clip)> _stack = new();
     private Matrix3x2 _ctm = Matrix3x2.Identity;
     private Clip _clip;
+    private readonly HashSet<object> _keptSources = [];
+    private long _keptPixels;
 
     private MetafilePaintCost(Matrix3x2 output, int width, int height, FontResolver fonts, MetafileLimits limits, CancellationToken ct)
     {
@@ -38,13 +43,16 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         _limits = limits;
         _allowed = Math.Max(Floor, (double)limits.MaxPaintPasses * width * height);
         _ct = ct;
-        _clip = new Clip(_view, 0, false);
+        _clip = new Clip(_view, 0, false, 0);
     }
 
     /// <summary>Gets the painting added up so far.</summary>
     public double Total { get; private set; }
 
     private Matrix3x2 Xf => _ctm * _out;
+
+    // Work that is not skipped for tiles it does not reach is done once for every tile.
+    private double Tiles => Math.Max(1, (double)_width * _height / (128 * 128));
 
     /// <summary>Throws <see cref="ImageLimitException"/> when drawing the document at this size would paint more than the limit allows.</summary>
     public static double Check(MetafileDocument doc, Matrix3x2 output, int width, int height, FontResolver fonts, MetafileLimits limits, CancellationToken ct)
@@ -87,7 +95,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
     {
         if (command.Mode == ClipMode.Reset)
         {
-            _clip = new Clip(_view, 0, false);
+            _clip = new Clip(_view, 0, false, 0);
             return;
         }
 
@@ -97,18 +105,20 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         double work = PathWork.Estimate(path.ToDrawingPath(), m, _height);
         bool rectangle = IsRectangle(path, m);
         bool first = _clip.Work == 0;
+        double segments = path.Verbs.Count;
+        double total = _clip.Segments + segments;
         _clip = command.Mode switch
         {
-            ClipMode.Replace => new Clip(box, work, rectangle),
+            ClipMode.Replace => new Clip(box, work, rectangle, segments),
             // Two rectangles intersect to a rectangle, however many times it is done.
-            ClipMode.Intersect when rectangle && (first || _clip.IsRectangle) => new Clip(_clip.Box.Intersect(box), work, true),
-            ClipMode.Intersect => new Clip(_clip.Box.Intersect(box), _clip.Work + work, false),
-            ClipMode.Union => first ? _clip : new Clip(_clip.Box.Union(box), _clip.Work + work, false),
-            _ => new Clip(_clip.Box, _clip.Work + work, false),
+            ClipMode.Intersect when rectangle && (first || _clip.IsRectangle) => new Clip(_clip.Box.Intersect(box), work, true, segments),
+            ClipMode.Intersect => new Clip(_clip.Box.Intersect(box), _clip.Work + work, false, total),
+            ClipMode.Union => first ? _clip : new Clip(_clip.Box.Union(box), _clip.Work + work, false, total),
+            _ => new Clip(_clip.Box, _clip.Work + work, false, total),
         };
 
-        // The boolean operation itself walks both outlines.
-        Charge(PerShape + _clip.Work);
+        // The boolean operation walks the whole clip so far, for every tile; that of two rectangles costs next to nothing.
+        Charge(_clip.IsRectangle ? PerShape : (PerShape + _clip.Work + (PerClipSegment * _clip.Segments)) * Tiles);
     }
 
     public override void VisitOffsetClip(OffsetClipCommand command)
@@ -133,7 +143,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
     }
 
     // Building a brush costs what it copies; a gradient over a boundary also looks through the boundary for every pixel.
-    private double Brush(BrushSpec? brush)
+    private double Brush(BrushSpec? brush, Box box)
     {
         switch (brush)
         {
@@ -141,7 +151,8 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
                 Charge((double)p.Bitmap.Width * p.Bitmap.Height);
                 break;
             case TextureBrushSpec t:
-                Charge((double)t.Image.Width * t.Image.Height * (t.Wrap == EdgeWrap.TileFlipXY ? 4 : t.Wrap is EdgeWrap.TileFlipX or EdgeWrap.TileFlipY ? 2 : 1));
+                // A texture is copied again for every tile it is painted on.
+                Charge(Math.Max(1, box.Area / (128 * 128)) * t.Image.Width * t.Image.Height * (t.Wrap == EdgeWrap.TileFlipXY ? 4 : t.Wrap is EdgeWrap.TileFlipX or EdgeWrap.TileFlipY ? 2 : 1));
                 break;
             case LinearGradientBrushSpec l:
                 Charge(l.Stops.Count);
@@ -169,7 +180,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         }
 
         double rows = PathWork.Estimate(command.Path.ToDrawingPath(), Xf, _height);
-        double weight = Brush(command.Brush);
+        double weight = Brush(command.Brush, box);
         if (command.Mix != MixMode.CopyPen && command.Brush is SolidBrushSpec)
         {
             Charge(2 * box.Area);
@@ -204,7 +215,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
 
         // A long thin line paints far less than its box.
         double covered = Math.Min(box.Area, Length(command.Path, xf) * (device + 1));
-        double weight = Brush(pen.Brush);
+        double weight = Brush(pen.Brush, box);
         int passes = pen.GapColor is not null && pen.Dashes is not null ? 2 : 1;
         if (command.Mix != MixMode.CopyPen && pen.Brush is null)
         {
@@ -234,10 +245,10 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         {
             double w = Math.Clamp(Math.Ceiling(command.Source.Right) - Math.Floor(command.Source.Left), 0, dib.Width);
             double h = Math.Clamp(Math.Ceiling(command.Source.Bottom) - Math.Floor(command.Source.Top), 0, dib.Height);
-            Charge(w * h);
+            Source((dib, command.Source), w * h, box);
         }
 
-        double weight = Brush(command.Brush);
+        double weight = Brush(command.Brush, box);
 
         // Raster operations that combine the layers pixel by pixel.
         if (command.Kind != BlitKind.AlphaBlend && command.Kind != BlitKind.TransparentColor && command.Rop is not (0x00CC0020 or 0x00F00021 or 0x42 or 0x00FF0062))
@@ -270,8 +281,27 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
             return;
         }
 
-        Charge(cw * ch);
+        Source((command.Image, command.Source), cw * ch, box);
         Shape(box, 0);
+    }
+
+    // Reading a picture's source. A large one is kept between tiles while there is room; one that does not fit is built for every tile.
+    private void Source(object key, double pixels, Box box)
+    {
+        if (pixels > SourceCache.LargePixels && !_keptSources.Contains(key))
+        {
+            if (_keptPixels + pixels <= SourceCache.Capacity)
+            {
+                _keptPixels += (long)pixels;
+                _keptSources.Add(key);
+            }
+            else
+            {
+                pixels *= Math.Max(1, box.Area / (128 * 128));
+            }
+        }
+
+        Charge(pixels);
     }
 
     public override void VisitGradientFill(GradientFillCommand command)
@@ -323,7 +353,18 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
             return;
         }
 
-        Glyphs(command.Text.Length, command.Font, xf, Brush(command.Brush));
+        Glyphs(command.Text.Length, command.Font, xf, Brush(command.Brush, _view));
+    }
+
+    public override void VisitDrawGlyphs(DrawGlyphsCommand command)
+    {
+        Matrix3x2 xf = (command.Transform ?? Matrix3x2.Identity) * Xf;
+        if (!MetafileRenderer.IsInvertible(Xf) || command.Text.Length == 0)
+        {
+            return;
+        }
+
+        Glyphs(command.Text.Length, command.Font, xf, Brush(command.Brush, _view));
     }
 
     private void Glyphs(int count, FontSpec font, Matrix3x2 xf, double pixelWeight)
@@ -340,7 +381,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         // A glyph covers about half of its em square and its outline has a few edges over its height.
         double area = Math.Min(emX * emY / 2, _clip.Box.Area);
         double rows = 4 * Math.Min(emY, _height);
-        Charge(count * (PerShape + rows + (area * pixelWeight)));
+        Charge(count * ((PerShape * Tiles) + rows + (area * pixelWeight)));
         Charge(_clip.Work);
     }
 
@@ -442,5 +483,5 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
     }
 
     // The clip as far as the estimate needs it: where it can show, and the edge work its outline adds to what is drawn through it.
-    private readonly record struct Clip(Box Box, double Work, bool IsRectangle);
+    private readonly record struct Clip(Box Box, double Work, bool IsRectangle, double Segments);
 }

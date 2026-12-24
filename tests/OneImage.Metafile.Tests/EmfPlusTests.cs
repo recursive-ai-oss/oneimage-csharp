@@ -448,6 +448,29 @@ public class EmfPlusTests
         Assert.True(doc.Commands.Count < 200);
     }
 
+    [Fact]
+    public void AMetafileImageDrawnManyTimesCountsAgainstTheOuterFilesLimits()
+    {
+        var inner = new EmfBuilder();
+        for (int i = 0; i < 100; i++)
+        {
+            inner.MoveTo(i, i);
+        }
+
+        byte[] file = inner.Build();
+        var img = new Data().U32(0xDBC01002).U32(2).U32(3).U32((uint)file.Length).Bytes(file);
+        var outer = new EmfPlusBuilder().Object(5, 1, img);
+        for (int i = 0; i < 20; i++)
+        {
+            outer.Record(0x401A, 0x4001, DrawImageData(100, 100, 0, 0, 100, 100));
+        }
+
+        byte[] bytes = outer.Build();
+        var limits = new MetafileLimits { MaxRecords = 1000 };
+        Assert.Throws<ImageLimitException>(() => Parse(bytes, limits));
+        Parse(bytes);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

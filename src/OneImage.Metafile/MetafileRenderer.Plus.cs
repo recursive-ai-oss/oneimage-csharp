@@ -151,20 +151,23 @@ internal sealed partial class MetafileRenderer
             return;
         }
 
+        Vector2 br = c.DestTopRight + c.DestBottomLeft - c.DestTopLeft;
+        var bounds = new MetafilePathBuilder(8);
+        bounds.MoveTo(c.DestTopLeft);
+        bounds.LineTo(c.DestTopRight);
+        bounds.LineTo(br);
+        bounds.LineTo(c.DestBottomLeft);
+        bounds.Close();
+        if (Outside(bounds.Build(), 2))
+        {
+            return;
+        }
+
         int x0 = (int)Math.Floor(s.Left), y0 = (int)Math.Floor(s.Top);
         int cw = (int)Math.Ceiling(s.Right) - x0, ch = (int)Math.Ceiling(s.Bottom) - y0;
         if (cw <= 0 || ch <= 0 || (long)cw * ch > 1L << 26)
         {
             return;
-        }
-
-        var crop = new byte[cw * ch * 4];
-        for (int y = 0; y < ch; y++)
-        {
-            for (int x = 0; x < cw; x++)
-            {
-                SampleWrapped(img, c.Wrap, c.ClampColor, x0 + x, y0 + y, crop, ((y * cw) + x) * 4);
-            }
         }
 
         Vector2 u = (c.DestTopRight - c.DestTopLeft) / (float)s.Width, v = (c.DestBottomLeft - c.DestTopLeft) / (float)s.Height;
@@ -176,8 +179,24 @@ internal sealed partial class MetafileRenderer
         }
 
         ImageSampling sampling = c.Interpolation == ImageInterpolation.Nearest ? ImageSampling.Nearest : ImageSampling.Bilinear;
-        Brush brush = Brush.FromImage(ImageOf(crop, cw, ch), sampling, null, 0, 0, toLogical * Xf, false);
-        Vector2 br = c.DestTopRight + c.DestBottomLeft - c.DestTopLeft;
+        Brush? brush = SourceImageBrush((img, x0, y0, cw, ch, c.Wrap, c.ClampColor), cw, ch, sampling, toLogical * Xf, () =>
+        {
+            var crop = new byte[cw * ch * 4];
+            for (int y = 0; y < ch; y++)
+            {
+                for (int x = 0; x < cw; x++)
+                {
+                    SampleWrapped(img, c.Wrap, c.ClampColor, x0 + x, y0 + y, crop, ((y * cw) + x) * 4);
+                }
+            }
+
+            return crop;
+        });
+        if (brush is null)
+        {
+            return;
+        }
+
         CorePath quad = new PathBuilder().MoveTo(c.DestTopLeft).LineTo(c.DestTopRight).LineTo(br).LineTo(c.DestBottomLeft).Close().Build();
         bool axis = c.DestTopLeft.Y == c.DestTopRight.Y && c.DestTopLeft.X == c.DestBottomLeft.X;
         _canvas.Fill(brush, quad, _aa && !axis, IntersectionRule.NonZero, (float)c.Opacity, BlendMode.Normal, Composition, false, Xf, _clip, _clipRule);
@@ -326,43 +345,30 @@ internal sealed partial class MetafileRenderer
     }
 
     /// <summary>Splits text into lines at newlines and, when the available width is finite, at spaces (and inside a word that does not fit alone).</summary>
-    private static List<(string Text, double Width)> BreakLines(string text, TextFont font, double avail)
+    /// <remarks>Widths are running sums, so the cost grows with the length of the text, however narrow or wide the lines are.</remarks>
+    internal static List<(string Text, double Width)> BreakLines(string text, TextFont font, double avail)
     {
         var lines = new List<(string, double)>();
-        double Adv(string s)
-        {
-            double w = 0;
-            for (int i = 0; i < s.Length; i++)
-            {
-                int cp = s[i];
-                if (char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
-                {
-                    cp = char.ConvertToUtf32(s[i], s[i + 1]);
-                    i++;
-                }
-
-                w += font.GetAdvance(cp);
-            }
-
-            return w;
-        }
-
         foreach (string para in text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n'))
         {
+            var line = new LineSpan();
             if (double.IsPositiveInfinity(avail))
             {
-                lines.Add((para, Adv(para)));
+                line.Extend(para, para.Length, font);
+                lines.Add((para, line.Width));
                 continue;
             }
 
-            string line = string.Empty;
             foreach (string word in SplitWords(para))
             {
-                string candidate = line + word;
-                if (line.Length > 0 && Adv(candidate.TrimEnd(' ')) > avail)
+                int start = line.End;
+                LineSpan candidate = line;
+                candidate.Extend(para, start + word.Length, font);
+                if (line.End > line.Start && candidate.TrimmedWidth > avail)
                 {
-                    lines.Add((line.TrimEnd(' '), Adv(line.TrimEnd(' '))));
-                    line = word.TrimStart(' ');
+                    lines.Add((para[line.Start..line.TrimmedEnd], line.TrimmedWidth));
+                    line = new LineSpan(start + word.Length - word.TrimStart(' ').Length);
+                    line.Extend(para, start + word.Length, font);
                 }
                 else
                 {
@@ -370,23 +376,104 @@ internal sealed partial class MetafileRenderer
                 }
 
                 // A single word wider than the line is broken between characters.
-                while (Adv(line) > avail && line.Length > 1)
+                while (line.Width > avail && line.End - line.Start > 1)
                 {
-                    int n = line.Length - 1;
-                    while (n > 1 && Adv(line[..n]) > avail)
-                    {
-                        n--;
-                    }
+                    (int n, double width) = Fit(para, line.Start, line.End, font, avail);
+                    lines.Add((para.Substring(line.Start, n), width));
+                    int rest = line.Start + n, end = line.End;
+                    line = new LineSpan(rest);
 
-                    lines.Add((line[..n], Adv(line[..n])));
-                    line = line[n..];
+                    // What is left is measured only as far as it takes to know whether it still has to be broken.
+                    line.Extend(para, end, font, avail);
                 }
             }
 
-            lines.Add((line.TrimEnd(' '), Adv(line.TrimEnd(' '))));
+            lines.Add((para[line.Start..line.TrimmedEnd], line.TrimmedWidth));
         }
 
         return lines;
+    }
+
+    // The most characters (at least one, and never all of them) from <paramref name="start"/> that fit, and their width.
+    private static (int Length, double Width) Fit(string s, int start, int end, TextFont font, double avail)
+    {
+        double w = 0, best = 0, one = 0;
+        int n = 0;
+        for (int i = start; i < end; i++)
+        {
+            int first = i;
+            int cp = s[i];
+            if (char.IsHighSurrogate(s[i]) && i + 1 < end && char.IsLowSurrogate(s[i + 1]))
+            {
+                // A break between the two halves measures the lone first half.
+                double half = w + font.GetAdvance(cp);
+                if (first == start)
+                {
+                    one = half;
+                }
+
+                if (half <= avail)
+                {
+                    (n, best) = (first + 1 - start, half);
+                }
+
+                cp = char.ConvertToUtf32(s[i], s[i + 1]);
+                i++;
+            }
+
+            w += font.GetAdvance(cp);
+            if (first == start && i == start)
+            {
+                one = w;
+            }
+
+            if (w > avail || i + 1 >= end)
+            {
+                break;
+            }
+
+            (n, best) = (i + 1 - start, w);
+        }
+
+        return n > 0 ? (n, best) : (1, one);
+    }
+
+    // A line being built: a span of its paragraph with its width, and the same without trailing spaces.
+    private struct LineSpan(int start)
+    {
+        public int Start = start;
+        public int End = start;
+        public int TrimmedEnd = start;
+        public double Width;
+        public double TrimmedWidth;
+
+        // Adds characters up to <paramref name="end"/>. With a limit, stops once the width passes it: <see cref="End"/> still moves to
+        // <paramref name="end"/>, and the widths are then only known to be above the limit.
+        public void Extend(string s, int end, TextFont font, double limit = double.PositiveInfinity)
+        {
+            for (int i = End; i < end; i++)
+            {
+                int cp = s[i];
+                if (char.IsHighSurrogate(s[i]) && i + 1 < end && char.IsLowSurrogate(s[i + 1]))
+                {
+                    cp = char.ConvertToUtf32(s[i], s[i + 1]);
+                    i++;
+                }
+
+                Width += font.GetAdvance(cp);
+                if (cp != ' ')
+                {
+                    (TrimmedEnd, TrimmedWidth) = (i + 1, Width);
+                }
+
+                if (Width > limit)
+                {
+                    break;
+                }
+            }
+
+            End = end;
+        }
     }
 
     private static IEnumerable<string> SplitWords(string s)

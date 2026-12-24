@@ -163,6 +163,8 @@ internal sealed class MetafileDecoder : IImageDecoder
 
         private (int Width, int Height, Exception? Failure) _painted;
 
+        public SourceCache Sources { get; } = new();
+
         /// <summary>Checks the painting a size asks for, once however many tiles of it are decoded.</summary>
         public void CheckPaint(int width, int height, Action check)
         {
@@ -283,7 +285,7 @@ internal sealed class MetafileDecoder : IImageDecoder
 
         var output = whole
             * System.Numerics.Matrix3x2.CreateTranslation(-region.X, -region.Y);
-        var renderer = new MetafileRenderer(canvas, output, _antialias, new FontResolver(_fonts), cancellationToken);
+        var renderer = new MetafileRenderer(canvas, output, _antialias, new FontResolver(_fonts), cancellationToken, state.Sources);
         doc.Play(renderer);
         int length = region.Width * region.Height * 4;
         byte[] bytes = Pools<byte>.Pool.Rent(length);

@@ -189,7 +189,18 @@ internal sealed partial class EmfInterpreter
             }
 
             ni = nested.Info;
-            cmds = nested.Run();
+
+            // The file is read again each time it is drawn, so what it costs counts against the outer file's limits, not fresh ones.
+            AddWork(img.Metafile.Length / 16);
+            (nested._work, nested._records, nested._bitmapPixels) = (_work, _records, _bitmapPixels);
+            try
+            {
+                cmds = nested.Run();
+            }
+            finally
+            {
+                (_work, _records, _bitmapPixels) = (nested._work, nested._records, nested._bitmapPixels);
+            }
         }
         catch (ImageFormatException e)
         {

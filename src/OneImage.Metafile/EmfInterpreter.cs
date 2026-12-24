@@ -62,6 +62,7 @@ internal sealed partial class EmfInterpreter
     private int _record;
     private int _recordType;
     private long _work;
+    private int _records;
     private long _bitmapPixels;
     private bool _inPath;
     private MetafilePath? _closedPath;
@@ -209,7 +210,7 @@ internal sealed partial class EmfInterpreter
                 break;
             }
 
-            if (seq >= _lim.MaxRecords)
+            if (++_records > _lim.MaxRecords)
             {
                 throw new ImageLimitException($"The metafile has more than {_lim.MaxRecords} records.");
             }
