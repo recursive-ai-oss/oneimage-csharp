@@ -46,6 +46,9 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
 
     private Matrix3x2 Xf => _ctm * _out;
 
+    // Work that is not skipped for tiles it does not reach is done once for every tile.
+    private double Tiles => Math.Max(1, (double)_width * _height / (128 * 128));
+
     /// <summary>Throws <see cref="ImageLimitException"/> when drawing the document at this size would paint more than the limit allows.</summary>
     public static double Check(MetafileDocument doc, Matrix3x2 output, int width, int height, FontResolver fonts, MetafileLimits limits, CancellationToken ct)
     {
@@ -107,8 +110,8 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
             _ => new Clip(_clip.Box, _clip.Work + work, false),
         };
 
-        // The boolean operation itself walks both outlines.
-        Charge(PerShape + _clip.Work);
+        // The boolean operation walks both outlines, for every tile; that of two rectangles costs next to nothing.
+        Charge(_clip.IsRectangle ? PerShape : (PerShape + _clip.Work) * Tiles);
     }
 
     public override void VisitOffsetClip(OffsetClipCommand command)
@@ -133,7 +136,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
     }
 
     // Building a brush costs what it copies; a gradient over a boundary also looks through the boundary for every pixel.
-    private double Brush(BrushSpec? brush)
+    private double Brush(BrushSpec? brush, Box box)
     {
         switch (brush)
         {
@@ -141,7 +144,8 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
                 Charge((double)p.Bitmap.Width * p.Bitmap.Height);
                 break;
             case TextureBrushSpec t:
-                Charge((double)t.Image.Width * t.Image.Height * (t.Wrap == EdgeWrap.TileFlipXY ? 4 : t.Wrap is EdgeWrap.TileFlipX or EdgeWrap.TileFlipY ? 2 : 1));
+                // A texture is copied again for every tile it is painted on.
+                Charge(Math.Max(1, box.Area / (128 * 128)) * t.Image.Width * t.Image.Height * (t.Wrap == EdgeWrap.TileFlipXY ? 4 : t.Wrap is EdgeWrap.TileFlipX or EdgeWrap.TileFlipY ? 2 : 1));
                 break;
             case LinearGradientBrushSpec l:
                 Charge(l.Stops.Count);
@@ -169,7 +173,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         }
 
         double rows = PathWork.Estimate(command.Path.ToDrawingPath(), Xf, _height);
-        double weight = Brush(command.Brush);
+        double weight = Brush(command.Brush, box);
         if (command.Mix != MixMode.CopyPen && command.Brush is SolidBrushSpec)
         {
             Charge(2 * box.Area);
@@ -204,7 +208,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
 
         // A long thin line paints far less than its box.
         double covered = Math.Min(box.Area, Length(command.Path, xf) * (device + 1));
-        double weight = Brush(pen.Brush);
+        double weight = Brush(pen.Brush, box);
         int passes = pen.GapColor is not null && pen.Dashes is not null ? 2 : 1;
         if (command.Mix != MixMode.CopyPen && pen.Brush is null)
         {
@@ -237,7 +241,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
             Charge(w * h);
         }
 
-        double weight = Brush(command.Brush);
+        double weight = Brush(command.Brush, box);
 
         // Raster operations that combine the layers pixel by pixel.
         if (command.Kind != BlitKind.AlphaBlend && command.Kind != BlitKind.TransparentColor && command.Rop is not (0x00CC0020 or 0x00F00021 or 0x42 or 0x00FF0062))
@@ -323,7 +327,18 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
             return;
         }
 
-        Glyphs(command.Text.Length, command.Font, xf, Brush(command.Brush));
+        Glyphs(command.Text.Length, command.Font, xf, Brush(command.Brush, _view));
+    }
+
+    public override void VisitDrawGlyphs(DrawGlyphsCommand command)
+    {
+        Matrix3x2 xf = (command.Transform ?? Matrix3x2.Identity) * Xf;
+        if (!MetafileRenderer.IsInvertible(Xf) || command.Text.Length == 0)
+        {
+            return;
+        }
+
+        Glyphs(command.Text.Length, command.Font, xf, Brush(command.Brush, _view));
     }
 
     private void Glyphs(int count, FontSpec font, Matrix3x2 xf, double pixelWeight)
@@ -340,7 +355,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         // A glyph covers about half of its em square and its outline has a few edges over its height.
         double area = Math.Min(emX * emY / 2, _clip.Box.Area);
         double rows = 4 * Math.Min(emY, _height);
-        Charge(count * (PerShape + rows + (area * pixelWeight)));
+        Charge(count * ((PerShape * Tiles) + rows + (area * pixelWeight)));
         Charge(_clip.Work);
     }
 

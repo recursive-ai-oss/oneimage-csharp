@@ -124,4 +124,33 @@ public sealed class MetafileCostTests
 
         return lines;
     }
+
+    [Fact]
+    public void WhatEveryTileRepeatsIsCountedForEveryTile()
+    {
+        var emf = new EmfBuilder();
+        for (int i = 0; i < 100; i++)
+        {
+            emf.ExtTextOutW("abcdefghij", 5, 5);
+        }
+
+        byte[] text = emf.Build();
+
+        // Four times the side is sixteen times the tiles, and each glyph is laid out again for every one of them.
+        Assert.True(Cost(text, 4096, MetafileLimits.Default) > 10 * Cost(text, 1024, MetafileLimits.Default));
+    }
+
+    [Fact]
+    public void ALargeBitmapDrawsTheSamePixelsFromTheKeptSource()
+    {
+        // Over 2^20 source pixels, so each tile takes only its own part of one kept source.
+        byte[] emf = new EmfBuilder().StretchDibits(0, 0, 100, 100, 1100, 1000, (x, y) => ((byte)(x / 100 * 20), (byte)(y / 100 * 20), 0)).Build();
+        var r = MetafileRenderTests.Render(emf, width: 400);
+        foreach ((int x, int y) in new[] { (5, 5), (130, 130), (201, 301), (390, 390) })
+        {
+            Rgba32 p = r.Pixels[(y * r.Width) + x];
+            Assert.InRange(p.R - ((x + 0.5) * 1100 / r.Width / 100 * 20), -20, 1);
+            Assert.InRange(p.G - ((y + 0.5) * 1000 / r.Height / 100 * 20), -20, 1);
+        }
+    }
 }

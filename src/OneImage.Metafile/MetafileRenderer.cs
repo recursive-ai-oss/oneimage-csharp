@@ -19,6 +19,7 @@ internal sealed partial class MetafileRenderer : DrawingCommandVisitor
     private readonly bool _aaOption;
     private bool _aa;
     private readonly FontResolver _fonts;
+    private readonly SourceCache _sources;
     private readonly CancellationToken _ct;
     private readonly Stack<(Matrix3x2 Ctm, CorePath? Clip, IntersectionRule Rule)> _stack = new();
     private readonly Dictionary<DeviceIndependentBitmap, byte[]> _plain = [];
@@ -27,8 +28,9 @@ internal sealed partial class MetafileRenderer : DrawingCommandVisitor
     private CorePath? _clip;
     private IntersectionRule _clipRule = IntersectionRule.NonZero;
 
-    public MetafileRenderer(Canvas canvas, Matrix3x2 output, bool antialias, FontResolver fonts, CancellationToken ct)
+    public MetafileRenderer(Canvas canvas, Matrix3x2 output, bool antialias, FontResolver fonts, CancellationToken ct, SourceCache? sources = null)
     {
+        _sources = sources ?? new SourceCache();
         _canvas = canvas;
         _w = canvas.Width;
         _h = canvas.Height;
@@ -191,6 +193,14 @@ internal sealed partial class MetafileRenderer : DrawingCommandVisitor
 
             case PatternBrushSpec p:
                 {
+                    // A large pattern is built once, not once for every fill of every tile.
+                    bool large = (long)p.Bitmap.Width * p.Bitmap.Height > SourceCache.LargePixels;
+                    var key = (p.Bitmap, p.UseTextColors, p.Foreground, p.Background, p.Origin);
+                    if (large && _sources.Get(key) is Brush kept)
+                    {
+                        return kept;
+                    }
+
                     byte[] rgba = Rgba(p.Bitmap, false);
                     if (p.UseTextColors && p.Bitmap.BitCount == 1)
                     {
@@ -205,7 +215,13 @@ internal sealed partial class MetafileRenderer : DrawingCommandVisitor
                     }
 
                     Vector2 o = p.Origin;
-                    return Brush.FromImage(ImageOf(rgba, p.Bitmap.Width, p.Bitmap.Height), null, 0, 0, Matrix3x2.CreateTranslation((float)Math.Round(o.X), (float)Math.Round(o.Y)), true);
+                    Brush made = Brush.FromImage(ImageOf(rgba, p.Bitmap.Width, p.Bitmap.Height), null, 0, 0, Matrix3x2.CreateTranslation((float)Math.Round(o.X), (float)Math.Round(o.Y)), true);
+                    if (large)
+                    {
+                        _sources.Add(key, made, (long)p.Bitmap.Width * p.Bitmap.Height);
+                    }
+
+                    return made;
                 }
 
             default:
@@ -538,47 +554,12 @@ internal sealed partial class MetafileRenderer : DrawingCommandVisitor
     {
         DeviceIndependentBitmap dib = c.Bitmap!;
         bool useAlpha = c.Kind == BlitKind.AlphaBlend && c.UsePerPixelAlpha;
-        byte[] all = Rgba(dib, useAlpha);
         int left = (int)Math.Clamp(Math.Floor(c.Source.Left), 0, dib.Width), top = (int)Math.Clamp(Math.Floor(c.Source.Top), 0, dib.Height);
         int right = (int)Math.Clamp(Math.Ceiling(c.Source.Right), 0, dib.Width), bottom = (int)Math.Clamp(Math.Ceiling(c.Source.Bottom), 0, dib.Height);
         int sw = right - left, sh = bottom - top;
         if (sw <= 0 || sh <= 0)
         {
             return null;
-        }
-
-        var crop = new byte[sw * sh * 4];
-        for (int y = 0; y < sh; y++)
-        {
-            Buffer.BlockCopy(all, (((top + y) * dib.Width) + left) * 4, crop, y * sw * 4, sw * 4);
-        }
-
-        if (c.Kind == BlitKind.TransparentColor)
-        {
-            for (int i = 0; i < crop.Length; i += 4)
-            {
-                if (crop[i] == c.TransparentColor.R && crop[i + 1] == c.TransparentColor.G && crop[i + 2] == c.TransparentColor.B)
-                {
-                    crop[i + 3] = 0;
-                }
-            }
-        }
-
-        if (c.Mask is { } mask)
-        {
-            byte[] mp = Rgba(mask, false);
-            for (int y = 0; y < sh; y++)
-            {
-                for (int x = 0; x < sw; x++)
-                {
-                    int mx = (int)c.MaskOrigin.X + x, my = (int)c.MaskOrigin.Y + y;
-                    bool keep = mx >= 0 && my >= 0 && mx < mask.Width && my < mask.Height && mp[((my * mask.Width) + mx) * 4] > 127;
-                    if (!keep)
-                    {
-                        crop[((y * sw) + x) * 4 + 3] = 0;
-                    }
-                }
-            }
         }
 
         Vector2 u = (c.DestTopRight - c.DestTopLeft) / sw, v = (c.DestBottomLeft - c.DestTopLeft) / sh;
@@ -593,7 +574,94 @@ internal sealed partial class MetafileRenderer : DrawingCommandVisitor
 
         bool shrinks = Math.Sqrt((total.M11 * total.M11) + (total.M12 * total.M12)) < 1 - 1e-6 || Math.Sqrt((total.M21 * total.M21) + (total.M22 * total.M22)) < 1 - 1e-6;
         ImageSampling sampling = c.Stretch == StretchMode.Halftone && shrinks ? ImageSampling.Bilinear : ImageSampling.Nearest;
-        return Brush.FromImage(ImageOf(crop, sw, sh), sampling, null, 0, 0, total, false);
+        bool keyed = c.Kind == BlitKind.TransparentColor;
+        var key = (dib, useAlpha, keyed, keyed ? c.TransparentColor : default, c.Mask, c.Mask is null ? default : c.MaskOrigin, left, top, sw, sh);
+        return SourceImageBrush(key, sw, sh, sampling, total, () =>
+        {
+            byte[] all = Rgba(dib, useAlpha);
+            var crop = new byte[sw * sh * 4];
+            for (int y = 0; y < sh; y++)
+            {
+                Buffer.BlockCopy(all, (((top + y) * dib.Width) + left) * 4, crop, y * sw * 4, sw * 4);
+            }
+
+            if (c.Kind == BlitKind.TransparentColor)
+            {
+                for (int i = 0; i < crop.Length; i += 4)
+                {
+                    if (crop[i] == c.TransparentColor.R && crop[i + 1] == c.TransparentColor.G && crop[i + 2] == c.TransparentColor.B)
+                    {
+                        crop[i + 3] = 0;
+                    }
+                }
+            }
+
+            if (c.Mask is { } mask)
+            {
+                byte[] mp = Rgba(mask, false);
+                for (int y = 0; y < sh; y++)
+                {
+                    for (int x = 0; x < sw; x++)
+                    {
+                        int mx = (int)c.MaskOrigin.X + x, my = (int)c.MaskOrigin.Y + y;
+                        bool keep = mx >= 0 && my >= 0 && mx < mask.Width && my < mask.Height && mp[((my * mask.Width) + mx) * 4] > 127;
+                        if (!keep)
+                        {
+                            crop[((y * sw) + x) * 4 + 3] = 0;
+                        }
+                    }
+                }
+            }
+
+            return crop;
+        });
+    }
+
+    // The brush over a picture's source rectangle. A large one is built once for the whole decode, and each tile copies only the part
+    // of it that can show, so that the cost does not grow with the number of tiles times the size of the source.
+    private Brush? SourceImageBrush(object key, int width, int height, ImageSampling sampling, Matrix3x2 total, Func<byte[]> pixels)
+    {
+        if ((long)width * height <= SourceCache.LargePixels)
+        {
+            return Brush.FromImage(ImageOf(pixels(), width, height), sampling, null, 0, 0, total, false);
+        }
+
+        if (!Matrix3x2.Invert(total, out Matrix3x2 inverse))
+        {
+            return null;
+        }
+
+        // The canvas and a pixel around it, seen in the source, with two source pixels to spare.
+        Vector2 min = new(float.MaxValue), max = new(float.MinValue);
+        foreach (Vector2 corner in (ReadOnlySpan<Vector2>)[new(-1, -1), new(_w + 1, -1), new(-1, _h + 1), new(_w + 1, _h + 1)])
+        {
+            Vector2 v = Vector2.Transform(corner, inverse);
+            min = Vector2.Min(min, v);
+            max = Vector2.Max(max, v);
+        }
+
+        int x0 = (int)Math.Clamp(Math.Floor(min.X) - 2, 0, width), y0 = (int)Math.Clamp(Math.Floor(min.Y) - 2, 0, height);
+        int x1 = (int)Math.Clamp(Math.Ceiling(max.X) + 2, 0, width), y1 = (int)Math.Clamp(Math.Ceiling(max.Y) + 2, 0, height);
+        if (x1 <= x0 || y1 <= y0)
+        {
+            return null;
+        }
+
+        Image image;
+        lock (_sources)
+        {
+            if (_sources.Get(key) is Image kept)
+            {
+                image = kept;
+            }
+            else
+            {
+                image = ImageOf(pixels(), width, height);
+                _sources.Add(key, image, (long)width * height);
+            }
+        }
+
+        return Brush.FromImage(image, sampling, new ImageRect(x0, y0, x1 - x0, y1 - y0), 0, 0, Matrix3x2.CreateTranslation(x0, y0) * total, false);
     }
 
     // ---- gradients -----------------------------------------------------------------------------------------------------

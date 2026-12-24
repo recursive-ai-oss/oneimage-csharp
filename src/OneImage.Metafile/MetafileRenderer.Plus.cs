@@ -151,20 +151,23 @@ internal sealed partial class MetafileRenderer
             return;
         }
 
+        Vector2 br = c.DestTopRight + c.DestBottomLeft - c.DestTopLeft;
+        var bounds = new MetafilePathBuilder(8);
+        bounds.MoveTo(c.DestTopLeft);
+        bounds.LineTo(c.DestTopRight);
+        bounds.LineTo(br);
+        bounds.LineTo(c.DestBottomLeft);
+        bounds.Close();
+        if (Outside(bounds.Build(), 2))
+        {
+            return;
+        }
+
         int x0 = (int)Math.Floor(s.Left), y0 = (int)Math.Floor(s.Top);
         int cw = (int)Math.Ceiling(s.Right) - x0, ch = (int)Math.Ceiling(s.Bottom) - y0;
         if (cw <= 0 || ch <= 0 || (long)cw * ch > 1L << 26)
         {
             return;
-        }
-
-        var crop = new byte[cw * ch * 4];
-        for (int y = 0; y < ch; y++)
-        {
-            for (int x = 0; x < cw; x++)
-            {
-                SampleWrapped(img, c.Wrap, c.ClampColor, x0 + x, y0 + y, crop, ((y * cw) + x) * 4);
-            }
         }
 
         Vector2 u = (c.DestTopRight - c.DestTopLeft) / (float)s.Width, v = (c.DestBottomLeft - c.DestTopLeft) / (float)s.Height;
@@ -176,8 +179,24 @@ internal sealed partial class MetafileRenderer
         }
 
         ImageSampling sampling = c.Interpolation == ImageInterpolation.Nearest ? ImageSampling.Nearest : ImageSampling.Bilinear;
-        Brush brush = Brush.FromImage(ImageOf(crop, cw, ch), sampling, null, 0, 0, toLogical * Xf, false);
-        Vector2 br = c.DestTopRight + c.DestBottomLeft - c.DestTopLeft;
+        Brush? brush = SourceImageBrush((img, x0, y0, cw, ch, c.Wrap, c.ClampColor), cw, ch, sampling, toLogical * Xf, () =>
+        {
+            var crop = new byte[cw * ch * 4];
+            for (int y = 0; y < ch; y++)
+            {
+                for (int x = 0; x < cw; x++)
+                {
+                    SampleWrapped(img, c.Wrap, c.ClampColor, x0 + x, y0 + y, crop, ((y * cw) + x) * 4);
+                }
+            }
+
+            return crop;
+        });
+        if (brush is null)
+        {
+            return;
+        }
+
         CorePath quad = new PathBuilder().MoveTo(c.DestTopLeft).LineTo(c.DestTopRight).LineTo(br).LineTo(c.DestBottomLeft).Close().Build();
         bool axis = c.DestTopLeft.Y == c.DestTopRight.Y && c.DestTopLeft.X == c.DestBottomLeft.X;
         _canvas.Fill(brush, quad, _aa && !axis, IntersectionRule.NonZero, (float)c.Opacity, BlendMode.Normal, Composition, false, Xf, _clip, _clipRule);
