@@ -492,4 +492,17 @@ public class PaintAndMaskLimitTests
 
         Assert.Throws<ImageLimitException>(() => PsdFile.Load(Hostile.File(500, 500, Layers(5, "vmsk", SquarePath(0, 1))), limits));
     }
+
+    [Fact]
+    public void LayersThatPaintTheCanvasTooOftenAreRefused()
+    {
+        // Each adjustment layer paints the whole 8000 x 8000 canvas; eight stay under the 2^29 floor and nine do not.
+        var limits = new PsdReadOptions { PsdLimits = new PsdLimits { MaxPaintPasses = 1 } };
+        using (PsdFile.Load(Hostile.File(8000, 8000, Layers(8, "nvrt", [])), limits))
+        {
+        }
+
+        Assert.Throws<ImageLimitException>(() => PsdFile.Load(Hostile.File(8000, 8000, Layers(9, "nvrt", [])), limits));
+        Assert.Throws<ImageLimitException>(() => PsdFile.Load(Hostile.File(8000, 8000, Layers(1100, "nvrt", []))));
+    }
 }

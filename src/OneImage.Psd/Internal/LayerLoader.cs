@@ -32,7 +32,8 @@ internal sealed class LayerLoader
     private readonly Document _doc;
     private readonly List<GroupLayer> _stack = [];
 
-    // How many mask pixels were built from vector paths, which cost no file data.
+    // What rendering the layers read so far paints, and how many mask pixels were built from vector paths (which cost no file data).
+    private long _painted;
     private long _pathMaskPixels;
 
     public LayerLoader(PsdFile file, PsdStructure s, SampleKind kind, bool gray, ColorProfile? sourceProfile, ImageLimits limits, PsdLimits psd, bool drawFills, CancellationToken ct)
@@ -268,6 +269,37 @@ internal sealed class LayerLoader
         }
 
         _file.Infos[layer] = info;
+        CountPaint(layer);
+    }
+
+    private long PaintAllowance => Math.Max(1L << 29, (long)Math.Min((double)_psd.MaxPaintPasses * _doc.Width * _doc.Height, 1e18));
+
+    private void Paint(long pixels)
+    {
+        _painted += pixels;
+        if (_painted > PaintAllowance)
+        {
+            throw new ImageLimitException($"Rendering the layers would paint more than {PaintAllowance} pixels (PsdLimits.MaxPaintPasses).");
+        }
+    }
+
+    private void CountPaint(Layer layer)
+    {
+        if (!layer.Visible)
+        {
+            return;
+        }
+
+        long area = (long)_doc.Width * _doc.Height;
+        if (layer is PixelLayer pl)
+        {
+            long w = Math.Min((long)pl.X + pl.Pixels.Width, _doc.Width) - Math.Max(pl.X, 0);
+            long h = Math.Min((long)pl.Y + pl.Pixels.Height, _doc.Height) - Math.Max(pl.Y, 0);
+            area = w > 0 && h > 0 ? w * h : 0;
+        }
+
+        int effects = layer is PixelLayer or FillLayer && layer.Style is { } style ? style.Effects.Count(static e => e.Enabled) : 0;
+        Paint(area * (1 + Math.Min(effects, _psd.MaxEffectsPerLayer)));
     }
 
     private static string ReadUnicodeName(ReadOnlySpan<byte> data, string fallback)
@@ -600,7 +632,8 @@ internal sealed class LayerLoader
             return new ImageRect(x0, y0, Math.Max(1, Saturating.ToInt32(Math.Round(path.Bounds.Right)) - x0), Math.Max(1, Saturating.ToInt32(Math.Round(path.Bounds.Bottom)) - y0));
         }
 
-        if (layer is not PixelLayer pl || pl.Pixels.Width * (long)pl.Pixels.Height > 1L << 26)
+        // A layer that was given no channel data is transparent everywhere: there is nothing to search, however large its rectangle.
+        if (layer is not PixelLayer pl || pl.Pixels.Width * (long)pl.Pixels.Height > 1L << 26 || !rl.Channels.Any(static c => c.Id >= -1 && c.Length > 2))
         {
             return null;
         }
@@ -687,6 +720,7 @@ internal sealed class LayerLoader
                 throw new ImageLimitException($"The vector masks take more than {_limits.MaxTotalPixels} pixels in total.");
             }
 
+            Paint(PathWork.Estimate(path, System.Numerics.Matrix3x2.Identity, _doc.Height));
             if (area.X != 0 || area.Y != 0)
             {
                 path = VectorMask.Parse(vector!.Data.Span, _doc.Width, _doc.Height, area.X, area.Y, out _, out _);
