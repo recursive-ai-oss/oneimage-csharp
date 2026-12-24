@@ -159,7 +159,8 @@ public sealed class TextOptions
 
     /// <summary>
     /// Gets or sets whether TrueType glyphs are grid-fitted by the font's instructions when drawn. The default is
-    /// <see cref="Text.HintingMode.None"/>. Measurement is never hinted, so metrics do not depend on this setting. See <see cref="Text.HintingMode.Standard"/>.
+    /// <see cref="Text.HintingMode.None"/>. Measurement is never hinted, so metrics do not depend on this setting. See <see cref="Text.HintingMode.Standard"/>. One layout runs at
+    /// most 2^26 instructions, far above what real fonts need; glyphs past that are drawn unhinted.
     /// </summary>
     public HintingMode HintingMode { get; set; }
 
@@ -197,7 +198,9 @@ public sealed class TextOptions
     /// Gets or sets which color glyph formats are painted. The default is <see cref="ColorFontSupport.MicrosoftColrFormat"/>, as in
     /// SixLabors.Fonts: <c>DrawText</c> paints the layers of COLR glyphs when the font has them, and does nothing different for fonts
     /// without. <see cref="ColorFontSupport.None"/> draws every glyph as a plain outline filled with the brush. Measuring and layout do
-    /// not depend on it, and text as a path (<see cref="TextBuilder.GeneratePath"/>) is always monochrome.
+    /// not depend on it, and text as a path (<see cref="TextBuilder.GeneratePath"/>) is always monochrome. A color glyph
+    /// that would paint more than 2^29 pixels over its steps, and color glyphs past 2^30 pixels in one draw call or 2^20 paint steps
+    /// and layers in one layout, are drawn as plain outlines.
     /// </summary>
     public ColorFontSupport ColorFontSupport { get; set; } = ColorFontSupport.MicrosoftColrFormat;
 

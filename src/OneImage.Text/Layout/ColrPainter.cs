@@ -31,14 +31,21 @@ internal static class ColrPainter
     private const long MaxPixels = 1L << 24;
 
     // Every step of a paint graph can cover the whole group, and every nested layer is a group of its own.
-    private const long MaxGlyphPaintedPixels = 1L << 30;
+    private const long MaxGlyphPaintedPixels = 1L << 29;
     private const long MaxLayerPixels = 1L << 26;
 
     // Outline coordinates of the glyph shapes one glyph's fills may combine: clips nest, and intersecting them is not cheap.
     private const long MaxClipCoordinates = 1 << 20;
 
     /// <summary>Most pixels the color glyphs of one draw call may paint together; later ones are drawn as plain outlines.</summary>
-    public const long MaxDrawPaintedPixels = 1L << 31;
+    public const long MaxDrawPaintedPixels = 1L << 30;
+
+    /// <summary>Paints one glyph on its own, within what one draw call may paint.</summary>
+    public static bool TryCreateFill(ColorGlyph glyph, Brush? foreground, out Brush brush, out Path area)
+    {
+        long pixelsLeft = MaxDrawPaintedPixels;
+        return TryCreateFill(glyph, foreground, ref pixelsLeft, out brush, out area);
+    }
 
     /// <summary>Paints the glyph. Returns false when it cannot (no ink, or a group too large); the caller then draws the plain outline.</summary>
     public static bool TryCreateFill(ColorGlyph glyph, Brush? foreground, ref long pixelsLeft, out Brush brush, out Path area)
