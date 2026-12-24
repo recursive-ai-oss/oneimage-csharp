@@ -278,7 +278,23 @@ internal sealed partial class JpegScanDecoder
                 else
                 {
                     JpegComponent c = comps[0];
-                    DecodeBlock(mode, scan, _store.Row(c, my).Slice(mx * 64, 64), c, dcT[0], acT[0], arith);
+                    Span<short> row = _store.Row(c, my);
+                    if (_eobRun > 0 && mode == Mode.AcFirst)
+                    {
+                        // The blocks of an end-of-band run take no data: step over those left in this row at once.
+                        int skip = Math.Min(_eobRun, perRow - mx);
+                        if (ri > 0)
+                        {
+                            skip = Math.Min(skip, untilRestart + 1);
+                            untilRestart -= skip - 1;
+                        }
+
+                        _eobRun -= skip;
+                        mx += skip - 1;
+                        continue;
+                    }
+
+                    DecodeBlock(mode, scan, row.Slice(mx * 64, 64), c, dcT[0], acT[0], arith);
                 }
 
                 if (_r.Overrun)
@@ -425,6 +441,15 @@ internal sealed partial class JpegScanDecoder
     private void DecodeAcFirst(Span<short> block, JpegHuffmanTable ac, int ss, int se, int al) =>
         _r.DecodeAcFirst(block, ac, ss, se, al, ref _eobRun);
 
-    private void DecodeAcRefine(Span<short> block, JpegHuffmanTable ac, int ss, int se, int al) =>
+    private void DecodeAcRefine(Span<short> block, JpegHuffmanTable ac, int ss, int se, int al)
+    {
+        // Inside an end-of-band run only coefficients that are already nonzero take correction bits.
+        if (_eobRun > 0 && !block[1..].ContainsAnyExcept((short)0))
+        {
+            _eobRun--;
+            return;
+        }
+
         _r.DecodeAcRefine(block, ac, ss, se, al, ref _eobRun);
+    }
 }

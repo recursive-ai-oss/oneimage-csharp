@@ -413,6 +413,7 @@ Everything read from untrusted bytes is checked against `ImageLimits` using head
 | `MaxTotalPixels` | 2³⁰ |
 | `MaxMetadataBytes` | 16 MB |
 | `MaxExpansionRatio` (inflate/LZW output vs. input) | 1,100 |
+| `MaxJpegScanPasses` (times the scans of one JPEG cover the image) | 100 |
 
 ```csharp
 // Per call.

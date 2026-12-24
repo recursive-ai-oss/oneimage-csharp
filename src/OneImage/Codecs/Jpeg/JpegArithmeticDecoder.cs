@@ -1,3 +1,5 @@
+using System.Numerics;
+using OneImage.Kernels;
 namespace OneImage.Codecs.Jpeg;
 
 /// <summary>
@@ -286,11 +288,9 @@ internal sealed class JpegArithmeticDecoder
         ReadOnlySpan<byte> zz = JpegConstants.Zigzag;
         int p1 = 1 << al;
         int m1 = -1 << al;
-        int kex = se;
-        while (kex > 0 && block[zz[kex]] == 0)
-        {
-            kex--;
-        }
+        // The last nonzero coefficient up to se. Looked up in one step, as a scan visits every block however little data it has.
+        ulong nonzero = block[1..64].ContainsAnyExcept((short)0) ? JpegRefineKernels.NonzeroZigzagMask(block) & (ulong.MaxValue << (63 - se)) : 0;
+        int kex = nonzero == 0 ? 0 : 63 - BitOperations.TrailingZeroCount(nonzero);
 
         for (int k = ss; k <= se; k++)
         {
