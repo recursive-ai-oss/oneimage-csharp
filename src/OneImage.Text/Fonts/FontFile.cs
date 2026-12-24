@@ -74,7 +74,19 @@ internal static class FontFile
         return faces;
     }
 
-    private static FontFace Load(byte[] sfnt, int index) => new(Translate(() => OneFont.FontFace.Load(sfnt, index)));
+    private static FontFace Load(byte[] sfnt, int index)
+    {
+        OneFont.FontFace face = Translate(() => OneFont.FontFace.Load(sfnt, index));
+
+        // OneFont also loads a font with no outline tables at all, such as a bitmap font. Nothing of it can be drawn as it is, and
+        // refusing it here is what tells the caller, and what keeps it out of font fallback.
+        if (face.GetTable("glyf").IsEmpty && face.GetTable("loca").IsEmpty && face.GetTable("CFF ").IsEmpty && face.GetTable("CFF2").IsEmpty)
+        {
+            throw new FontFormatException("The font has no 'glyf' table.");
+        }
+
+        return new FontFace(face);
+    }
 
     // OneFont's exception type is its own; the package reports the one its callers already catch.
     private static T Translate<T>(Func<T> read)
