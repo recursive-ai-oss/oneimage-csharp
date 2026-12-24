@@ -55,6 +55,7 @@ public sealed class ImageLimits
     /// <summary>
     /// Gets the maximum ratio of decompressed to compressed bytes that deflate and LZW decoders may produce.
     /// Decoders enforce it as they inflate; the default is just above deflate's theoretical maximum of 1032:1.
+    /// When infinite, TIFF also drops its bounds on strips and tiles that share data and on tiles that are mostly padding.
     /// </summary>
     public double MaxExpansionRatio { get; init; } = 1100;
 

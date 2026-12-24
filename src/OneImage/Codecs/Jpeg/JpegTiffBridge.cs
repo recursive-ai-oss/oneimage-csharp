@@ -48,10 +48,10 @@ internal static class JpegTiffBridge
     /// The TIFF seam implementation: baseline 8-bit streams only. Three-component data is converted from YCbCr only when
     /// <paramref name="ycbcrToRgb"/> says so; four-component data is delivered as stored (no Adobe inversion).
     /// </summary>
-    internal static void Decode(ReadOnlySpan<byte> jpeg, int width, int height, int components, bool ycbcrToRgb, Span<byte> destination)
+    internal static void Decode(ReadOnlySpan<byte> jpeg, int width, int height, int components, bool ycbcrToRgb, int maxScanPasses, Span<byte> destination)
     {
         using var ms = new MemoryStream(jpeg.ToArray());
-        ImageLimits limits = ImageLimits.Default;
+        ImageLimits limits = new() { MaxJpegScanPasses = maxScanPasses };
         JpegReader reader = new(ms);
         JpegHeaders h;
         try
@@ -70,12 +70,17 @@ internal static class JpegTiffBridge
         }
 
         ms.Position = 0;
-        JpegColorPlan Plan(JpegFrame fr, JpegHeaders hd) => components switch
+        JpegColorPlan Plan(JpegFrame fr, JpegHeaders hd)
         {
-            1 => new JpegColorPlan(JpegColorKind.Gray, false),
-            3 => new JpegColorPlan(ycbcrToRgb ? JpegColorKind.YCbCr : JpegColorKind.Rgb, false),
-            _ => new JpegColorPlan(hd.AdobeTransform == 2 ? JpegColorKind.Ycck : JpegColorKind.Cmyk, false),
-        };
+            // A file holds any number of strips, so a small one gets no free scan blocks of its own.
+            fr.FreeScanBlocks = 0;
+            return components switch
+            {
+                1 => new JpegColorPlan(JpegColorKind.Gray, false),
+                3 => new JpegColorPlan(ycbcrToRgb ? JpegColorKind.YCbCr : JpegColorKind.Rgb, false),
+                _ => new JpegColorPlan(hd.AdobeTransform == 2 ? JpegColorKind.Ycck : JpegColorKind.Cmyk, false),
+            };
+        }
 
         PixelFormat format = Plan(f, h).Format(8);
         var sink = new SpanSink(width, height, format);

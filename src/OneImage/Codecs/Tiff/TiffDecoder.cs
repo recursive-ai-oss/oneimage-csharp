@@ -38,6 +38,14 @@ internal sealed class TiffDecoder : IImageDecoder, IDirectFrameDecoder
     // Offset tables, palettes and JPEG tables of all pages stay in memory; many pages pointing at the same big table must not multiply it.
     private const long MaxRetainedBytes = 128L << 20;
 
+    // Pages, strips and tiles may all point at the same bytes, so the work of decoding a file is not bounded by its size or its pixel
+    // count alone. These bounds add it up over the whole file; each is far above what a file without that sharing needs.
+    private const long MinDirectoryEntries = 1 << 16;
+    private const long FreeCompressedBytes = 1L << 25;
+    private const long CompressedBytesPerFileByte = 4;
+    private const long FreePaddingPixels = 1 << 24;
+    private const long DecodedBytesPerPixelByte = 4;
+
     // Reads of at least this many pixels (and block rows up to this many raw bytes) bypass the block cache.
     private const long DirectReadPixels = 1 << 20;
     private const long MaxDirectRowBytes = 64L << 20;
@@ -60,6 +68,12 @@ internal sealed class TiffDecoder : IImageDecoder, IDirectFrameDecoder
         long next = file.FirstIfd;
         long totalPixels = 0;
         long retained = 0;
+        long entryCount = 0;
+        long blocks = 0;
+        long compressed = 0;
+        long decoded = 0;
+        long pixelBytes = 0;
+        bool boundWork = double.IsFinite(limits.MaxExpansionRatio);
         while (next != 0)
         {
             if (!seen.Add(next))
@@ -73,7 +87,33 @@ internal sealed class TiffDecoder : IImageDecoder, IDirectFrameDecoder
             }
 
             List<TiffEntry> entries = file.ReadIfd(next, out next);
+            entryCount += entries.Count;
+
+            // Directories that do not overlap cannot hold more entries than the file has room for.
+            if (entryCount > Math.Max(MinDirectoryEntries, file.Length / 12))
+            {
+                throw new ImageFormatException("The TIFF directories overlap.");
+            }
+
             var frame = TiffFrame.Parse(file, entries, limits);
+            blocks += frame.BlockCount;
+            if (blocks > TiffFrame.MaxBlocks)
+            {
+                throw new ImageLimitException($"The TIFF has more than {TiffFrame.MaxBlocks} strips or tiles.");
+            }
+
+            if (boundWork)
+            {
+                compressed += frame.CompressedBytes(file.Length);
+                if (compressed > Math.Max(FreeCompressedBytes, CompressedBytesPerFileByte * file.Length))
+                {
+                    throw new ImageLimitException("The TIFF strips or tiles share so much data that decoding them would read it too many times.");
+                }
+
+                decoded += frame.DecodedBytes;
+                pixelBytes += frame.PixelBytes;
+            }
+
             totalPixels += (long)frame.Width * frame.Height;
             if (totalPixels > limits.MaxTotalPixels)
             {
@@ -93,6 +133,12 @@ internal sealed class TiffDecoder : IImageDecoder, IDirectFrameDecoder
 
             frames.Add(frame);
             infos.Add(new FrameInfo(frame.Width, frame.Height, frame.Format));
+        }
+
+        // Judged over the whole file, so that the small pages of a pyramid may share the allowance of the large one.
+        if (decoded > (4 * Math.Min(limits.MaxPixelsPerFrame, FreePaddingPixels)) + (DecodedBytesPerPixelByte * pixelBytes))
+        {
+            throw new ImageLimitException("The TIFF tiles are far larger than the image they make up.");
         }
 
         if (frames.Count == 0)
@@ -381,6 +427,8 @@ internal sealed class TiffDecoder : IImageDecoder, IDirectFrameDecoder
         return TiffBlockDecoder.DecodePooled(file, f, index, limits, ct);
     }
 
+    private const int CacheEntryBytes = 256;
+
     private static TiffBlock GetBlock(TiffImageState state, TiffFile file, TiffFrame f, int frameIndex, int index, ImageLimits limits, CancellationToken ct)
     {
         long key = ((long)frameIndex << 32) | (uint)index;
@@ -392,6 +440,7 @@ internal sealed class TiffDecoder : IImageDecoder, IDirectFrameDecoder
                 Interlocked.Increment(ref s.state.BlocksDecoded);
                 return TiffBlockDecoder.DecodePooled(s.file, s.f, s.index, s.limits, s.ct);
             },
-            static s => s.f.RowsInBlock(s.index % s.f.BlocksPerPlane) * (int)s.f.BlockRowBytes);
+            // A block is charged for its cache entry too, or millions of tiny tiles would fit the budget.
+            static s => (s.f.RowsInBlock(s.index % s.f.BlocksPerPlane) * (int)s.f.BlockRowBytes) + CacheEntryBytes);
     }
 }

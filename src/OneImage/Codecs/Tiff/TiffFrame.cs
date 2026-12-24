@@ -18,7 +18,9 @@ internal enum TiffCodec
 /// <summary>Everything the decoder needs to know about one image file directory, after validation.</summary>
 internal sealed class TiffFrame
 {
-    private const int MaxBlocks = 1 << 22;
+    /// <summary>The most strips or tiles one file may have, over all of its pages.</summary>
+    public const int MaxBlocks = 1 << 22;
+
     private const long MaxBlockRawBytes = 1L << 30;
 
     public int Width { get; private set; }
@@ -78,6 +80,35 @@ internal sealed class TiffFrame
     public int SamplesPerBlockPixel => Planar ? 1 : SamplesPerPixel;
 
     public int BlocksPerPlane => BlocksAcross * BlocksDown;
+
+    /// <summary>Gets the number of strips or tiles the page is made of.</summary>
+    public int BlockCount => BlocksPerPlane * Planes;
+
+    /// <summary>Gets the raw bytes of the page's rows, without tile padding.</summary>
+    public long PixelBytes => (((long)Width * SamplesPerBlockPixel * Bits) + 7) / 8 * Height * Planes;
+
+    /// <summary>Gets the raw bytes that decoding every block once produces, tile padding included.</summary>
+    public long DecodedBytes => BlockRowBytes * (Tiled ? (long)BlockHeight * BlocksDown * BlocksAcross : Height) * Planes;
+
+    /// <summary>
+    /// Gets the compressed bytes that decoding every block once reads. Blocks may share bytes, and the shared JPEG tables are
+    /// parsed again for each block, so this can be far more than the file holds. Uncompressed blocks read only their own rows.
+    /// </summary>
+    public long CompressedBytes(long fileLength)
+    {
+        if (Codec == TiffCodec.None)
+        {
+            return 0;
+        }
+
+        long sum = (long)(JpegTables?.Length ?? 0) * BlockCount;
+        for (int i = 0; i < BlockCount; i++)
+        {
+            sum += Math.Clamp(Counts[i], 0, fileLength);
+        }
+
+        return sum;
+    }
 
     /// <summary>Gets the byte size of one stored row of a block.</summary>
     public long BlockRowBytes => (((long)BlockWidth * SamplesPerBlockPixel * Bits) + 7) / 8;
