@@ -161,6 +161,33 @@ internal sealed class MetafileDecoder : IImageDecoder
         private MetafileDocument? _doc;
         private Exception? _failure;
 
+        private (int Width, int Height, Exception? Failure) _painted;
+
+        /// <summary>Checks the painting a size asks for, once however many tiles of it are decoded.</summary>
+        public void CheckPaint(int width, int height, Action check)
+        {
+            lock (_gate)
+            {
+                if (_painted.Width != width || _painted.Height != height)
+                {
+                    try
+                    {
+                        check();
+                        _painted = (width, height, null);
+                    }
+                    catch (ImageLimitException ex)
+                    {
+                        _painted = (width, height, ex);
+                    }
+                }
+
+                if (_painted.Failure is { } failed)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
+                }
+            }
+        }
+
         public MetafileDocument Document(Func<MetafileDocument> build)
         {
             lock (_gate)
@@ -244,16 +271,17 @@ internal sealed class MetafileDecoder : IImageDecoder
 
         var state = (State)info.DecoderState!;
         MetafileDocument doc = state.Document(() => BuildDocument(source, cancellationToken));
+        RectD pic = doc.Info.PictureRectangle;
+        float sx = (float)(tw / pic.Width), sy = (float)(th / pic.Height);
+        var whole = System.Numerics.Matrix3x2.CreateTranslation((float)-pic.Left, (float)-pic.Top) * System.Numerics.Matrix3x2.CreateScale(sx, sy);
+        state.CheckPaint(tw, th, () => MetafilePaintCost.Check(doc, whole, tw, th, new FontResolver(_fonts), _limits, cancellationToken));
         using var canvas = new Canvas(region.Width, region.Height, PixelFormat.Rgba8);
         if (_background is { } bg)
         {
             canvas.Clear(bg);
         }
 
-        RectD pic = doc.Info.PictureRectangle;
-        float sx = (float)(tw / pic.Width), sy = (float)(th / pic.Height);
-        var output = System.Numerics.Matrix3x2.CreateTranslation((float)-pic.Left, (float)-pic.Top)
-            * System.Numerics.Matrix3x2.CreateScale(sx, sy)
+        var output = whole
             * System.Numerics.Matrix3x2.CreateTranslation(-region.X, -region.Y);
         var renderer = new MetafileRenderer(canvas, output, _antialias, new FontResolver(_fonts), cancellationToken);
         doc.Play(renderer);
