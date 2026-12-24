@@ -111,6 +111,19 @@ internal sealed partial class PageRender
         }
     }
 
+    // The sizes already counted and found within the paint limit.
+    private readonly ConcurrentDictionary<(int, int), bool> _painted = new();
+
+    /// <summary>Refuses a render that would paint more than <see cref="PdfRenderLimits.MaxPaintPasses"/> allows, before anything is drawn.</summary>
+    public void CheckPaint(int width, int height, CancellationToken ct)
+    {
+        if (!_painted.ContainsKey((width, height)))
+        {
+            PaintCost.Check(this, width, height, ct);
+            _painted[(width, height)] = true;
+        }
+    }
+
     /// <summary>
     /// The picture of an image at a device size, or null when the image cannot be shown. It is reduced by area averaging when the page
     /// shows it much smaller than it is, otherwise as decoded.
@@ -433,7 +446,7 @@ internal sealed partial class PageRender
         public readonly Dictionary<(int, int), LinkedListNode<CacheEntry>> Rasters = new();
     }
 
-    private readonly ConcurrentDictionary<PdfShading, bool> _shadingRuns = new();
+    private readonly ConcurrentDictionary<PdfShading, long> _shadingRuns = new();
 
     /// <summary>
     /// False when a PostScript calculator (type 4) function of the shading is longer than <see cref="PdfLimits.MaxType4Operations"/>.
@@ -441,15 +454,19 @@ internal sealed partial class PageRender
     /// left out instead, as the limits of the document say. A type 4 program has no loops, so its longest path is counted from the
     /// program text (each number, operator and <c>if</c>/<c>ifelse</c> is one operation); the result is kept per shading.
     /// </summary>
-    public bool ShadingWithinLimits(PdfShading shading) => _shadingRuns.GetOrAdd(shading, s => CheckShadingFunction(s));
+    public bool ShadingWithinLimits(PdfShading shading) => ShadingOperations(shading) >= 0;
 
-    private bool CheckShadingFunction(PdfShading shading)
+    /// <summary>The calculator operations one evaluation of the shading's functions can take, or -1 when one is over the limit.</summary>
+    public long ShadingOperations(PdfShading shading) => _shadingRuns.GetOrAdd(shading, s => CountShadingOperations(s));
+
+    private long CountShadingOperations(PdfShading shading)
     {
         if (!shading.HasFunction)
         {
-            return true;
+            return 0;
         }
 
+        long total = 0;
         long limit = Document.Limits.MaxType4Operations;
         var pending = new Stack<PdfObject>();
         if (shading.Dictionary.Get("Function") is { } root)
@@ -474,10 +491,13 @@ internal sealed partial class PageRender
             }
             else if (dict is not null && dict.GetInt("FunctionType", -1) == 4 && item is PdfStream stream)
             {
-                if (Type4Operations(stream.GetDecodedBytes(CancellationToken.None).Span) > limit)
+                long operations = Type4Operations(stream.GetDecodedBytes(CancellationToken.None).Span);
+                if (operations > limit)
                 {
-                    return false;
+                    return -1;
                 }
+
+                total += operations;
             }
             else if (dict is not null && dict.GetInt("FunctionType", -1) == 3 && dict.Get("Functions") is { } children)
             {
@@ -485,7 +505,7 @@ internal sealed partial class PageRender
             }
         }
 
-        return true;
+        return total;
     }
 
     /// <summary>The operations on the longest path through a type 4 program: one per number, operator and <c>if</c>/<c>ifelse</c>.</summary>

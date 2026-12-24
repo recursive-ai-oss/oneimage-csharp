@@ -74,4 +74,13 @@ public sealed class PdfRenderLimits
     /// than its length, so a short file naming a filter 100,000 times would otherwise keep the reader busy for minutes. Default 16.
     /// </summary>
     public int MaxFilterChain { get; init; } = 16;
+
+    /// <summary>
+    /// Gets how many times over a page may paint its own pixels: the area of everything drawn (shapes, images, patterns, shadings
+    /// and layers, with a charge for long paths, clips and calculator shadings), added up, may be at most this many times the pixels
+    /// of the render, and never has to be less than 2^29 pixels. It is counted before anything is drawn, so that a small file
+    /// painting the same place thousands of times fails at once with <see cref="ImageLimitException"/>. Ordinary pages paint their
+    /// pixels a few times. Default 1,000.
+    /// </summary>
+    public int MaxPaintPasses { get; init; } = 1000;
 }

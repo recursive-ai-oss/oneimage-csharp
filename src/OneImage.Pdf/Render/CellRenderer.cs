@@ -15,6 +15,7 @@ internal static class CellRenderer
     public static void Render(PageRender page, int targetWidth, int targetHeight, ImageRect region, IRowSink sink, CancellationToken ct)
     {
         page.Prepare(ct);
+        page.CheckPaint(targetWidth, targetHeight, ct);
         var budget = new ReadBudget();
         PdfPageInfo info = page.Info;
         double sx = targetWidth / info.Width, sy = targetHeight / info.Height;
