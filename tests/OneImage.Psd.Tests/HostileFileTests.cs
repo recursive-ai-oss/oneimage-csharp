@@ -434,3 +434,62 @@ public class HostileFileTests
         }
     }
 }
+
+public class PaintAndMaskLimitTests
+{
+    // A vector mask path: one closed square from (from, from) to (to, to), as fractions of the document.
+    private static byte[] SquarePath(double from, double to)
+    {
+        var ms = new MemoryStream();
+        void U16(int v) => ms.Write([(byte)(v >> 8), (byte)v]);
+        void Fixed(double v)
+        {
+            int n = (int)(v * (1 << 24));
+            ms.Write([(byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n]);
+        }
+
+        ms.Write([0, 0, 0, 3, 0, 0, 0, 0]);
+        U16(0); // closed subpath length
+        U16(4);
+        ms.Write(new byte[22]);
+        foreach ((double x, double y) in new[] { (from, from), (to, from), (to, to), (from, to) })
+        {
+            U16(1);
+            for (int i = 0; i < 3; i++)
+            {
+                Fixed(y);
+                Fixed(x);
+            }
+        }
+
+        return ms.ToArray();
+    }
+
+    private static List<Hostile.Rec> Layers(int count, string key, byte[] data) => Enumerable.Range(0, count).Select(_ =>
+    {
+        var r = new Hostile.Rec { Right = 0, Bottom = 0 };
+        r.Blocks.Add((key, data));
+        return r;
+    }).ToList();
+
+    [Fact]
+    public void AVectorMaskTakesOnlyThePixelsAroundItsPath()
+    {
+        using PsdFile file = PsdFile.Load(Hostile.File(1000, 800, Layers(1, "vmsk", SquarePath(0.25, 0.5))));
+        OneImage.Layers.LayerMask mask = file.Document.Root.Children[0].Mask!;
+        // The path covers 250 to 500 by 200 to 400; the mask is that, rounded out to whole 128-pixel tiles.
+        Assert.Equal(new ImageRect(128, 128, 384, 384), mask.Area);
+        Assert.Equal(0, mask.OutsideValue);
+    }
+
+    [Fact]
+    public void VectorMasksShareOnePixelTotal()
+    {
+        var limits = new PsdReadOptions { Limits = new ImageLimits { MaxTotalPixels = 1_000_000 } };
+        using (PsdFile.Load(Hostile.File(500, 500, Layers(4, "vmsk", SquarePath(0, 1))), limits))
+        {
+        }
+
+        Assert.Throws<ImageLimitException>(() => PsdFile.Load(Hostile.File(500, 500, Layers(5, "vmsk", SquarePath(0, 1))), limits));
+    }
+}
