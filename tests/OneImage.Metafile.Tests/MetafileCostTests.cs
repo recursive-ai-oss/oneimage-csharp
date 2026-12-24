@@ -41,4 +41,87 @@ public sealed class MetafileCostTests
         Assert.Throws<ImageLimitException>(() => Cost(Ellipses(2000), 1000, MetafileLimits.Default));
         Assert.True(Cost(Ellipses(2000), 1000, new MetafileLimits { MaxPaintPasses = 10_000 }) > 1e9);
     }
+
+    [Fact]
+    public void LineBreakingGivesTheSameLinesAsMeasuringEveryPrefix()
+    {
+        var fonts = new FontResolver(MetafileRenderTests.TestFonts());
+        var spec = new FontSpec("Noto Sans", -12);
+        OneImage.Text.Font font = fonts.CreateFont(spec, fonts.EmSize(spec))!;
+        string[] pieces = ["a", "W", "i", " ", " ", "\n", "\uD83D\uDE00", ".", "mm"];
+        var random = new Random(1);
+        for (int run = 0; run < 3000; run++)
+        {
+            string text = string.Concat(Enumerable.Range(0, random.Next(1, 40)).Select(_ => pieces[random.Next(pieces.Length)]));
+            double avail = random.Next(-5, 120);
+            Assert.Equal(Reference(text, font, avail), MetafileRenderer.BreakLines(text, font, avail));
+        }
+    }
+
+    [Fact]
+    public void LineBreakingOfOneLongWordAndOfOneLongLineFinishes()
+    {
+        var fonts = new FontResolver(MetafileRenderTests.TestFonts());
+        var spec = new FontSpec("Noto Sans", -12);
+        OneImage.Text.Font font = fonts.CreateFont(spec, fonts.EmSize(spec))!;
+        Assert.True(MetafileRenderer.BreakLines(new string('a', 200_000), font, 100).Count > 1000);
+        Assert.Single(MetafileRenderer.BreakLines(string.Concat(Enumerable.Repeat("a ", 200_000)), font, 1e12));
+    }
+
+    // The plain rule, which measures each candidate from its start.
+    private static List<(string Text, double Width)> Reference(string text, OneImage.Text.Font font, double avail)
+    {
+        double Adv(string s)
+        {
+            double w = 0;
+            for (int i = 0; i < s.Length; i++)
+            {
+                int cp = s[i];
+                if (char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
+                {
+                    cp = char.ConvertToUtf32(s[i], s[i + 1]);
+                    i++;
+                }
+
+                w += font.GetAdvance(cp);
+            }
+
+            return w;
+        }
+
+        var lines = new List<(string, double)>();
+        foreach (string para in text.Split('\n'))
+        {
+            string line = string.Empty;
+            foreach (string word in System.Text.RegularExpressions.Regex.Matches(para, "[^ ]* |[^ ]+$").Select(m => m.Value))
+            {
+                string candidate = line + word;
+                if (line.Length > 0 && Adv(candidate.TrimEnd(' ')) > avail)
+                {
+                    lines.Add((line.TrimEnd(' '), Adv(line.TrimEnd(' '))));
+                    line = word.TrimStart(' ');
+                }
+                else
+                {
+                    line = candidate;
+                }
+
+                while (Adv(line) > avail && line.Length > 1)
+                {
+                    int n = line.Length - 1;
+                    while (n > 1 && Adv(line[..n]) > avail)
+                    {
+                        n--;
+                    }
+
+                    lines.Add((line[..n], Adv(line[..n])));
+                    line = line[n..];
+                }
+            }
+
+            lines.Add((line.TrimEnd(' '), Adv(line.TrimEnd(' '))));
+        }
+
+        return lines;
+    }
 }
