@@ -36,7 +36,7 @@ internal sealed class StrokeBuilder : IDashSink
     internal const int MaxMergeVerbs = 1 << 12;
 
     // ... nor outlines that cross themselves in more places than this.
-    private const int MaxMergeCrossings = 1 << 14;
+    internal const int MaxMergeCrossings = 1 << 14;
 
     // Figures with more segments than this keep the single outline even where the stroke is wider than a corner (a sweep outline
     // takes up to nine commands per segment, which a plot of millions of points must not).
@@ -100,7 +100,7 @@ internal sealed class StrokeBuilder : IDashSink
     /// is still taken on the size of the whole outline, so the pixels inside the box do not depend on whether it was given.
     /// </para>
     /// </summary>
-    public static Path Build(Path path, double width, StrokeJoin join, StrokeCap cap, double miterLimit, ReadOnlySpan<float> dash, double dashOffset, double tolerance, int mergeVerbs = MaxMergeVerbs, (double X0, double Y0, double X1, double Y1)? cull = null)
+    public static Path Build(Path path, double width, StrokeJoin join, StrokeCap cap, double miterLimit, ReadOnlySpan<float> dash, double dashOffset, double tolerance, int mergeVerbs = MaxMergeVerbs, (double X0, double Y0, double X1, double Y1)? cull = null, int mergeCrossings = MaxMergeCrossings)
     {
         if (!(width > 0) || path.IsEmpty)
         {
@@ -145,7 +145,7 @@ internal sealed class StrokeBuilder : IDashSink
         // has hundreds of thousands), so the outline is left as it is, flagged to take its coverage from the union at pixel level.
         // A sweep outline is never merged: its rectangles run through each other and share edges and vertices all along, which a
         // geometric union cannot settle, while the per-pixel union takes it as it is.
-        return culled || b._sweep || b._vn > mergeVerbs || CrossesMoreThan(outline, tolerance, MaxMergeCrossings) ? new Path(outline.Verbs, outline.Coords, unionCoverage: true) : outline.Resolve(IntersectionRule.NonZero, (float)tolerance);
+        return culled || b._sweep || b._vn > mergeVerbs || CrossesMoreThan(outline, tolerance, mergeCrossings) ? new Path(outline.Verbs, outline.Coords, unionCoverage: true) : outline.Resolve(IntersectionRule.NonZero, (float)tolerance);
     }
 
     private const int MinCullPoints = 512;
