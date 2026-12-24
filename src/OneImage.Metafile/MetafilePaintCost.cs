@@ -48,7 +48,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         _limits = limits;
         _allowed = Math.Max(Floor, (double)limits.MaxPaintPasses * width * height);
         _ct = ct;
-        _clip = new Clip(_view, 0, false, 0);
+        _clip = new Clip(_view, 0, false, 0, double.MaxValue);
     }
 
     /// <summary>Gets the painting added up so far.</summary>
@@ -100,14 +100,16 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
     {
         if (command.Mode == ClipMode.Reset)
         {
-            _clip = new Clip(_view, 0, false, 0);
+            _clip = new Clip(_view, 0, false, 0, double.MaxValue);
             return;
         }
 
         MetafilePath path = command.Path ?? MetafilePath.Empty;
         Matrix3x2 m = _out;
         Box box = BoxOf(path, m).Intersect(_view);
-        double work = PathWork.Estimate(path.ToDrawingPath(), m, _height);
+        OneImage.Drawing.Path outline = path.ToDrawingPath();
+        double work = PathWork.Estimate(outline, m, _height);
+        double cover = PathWork.Covered(outline, m, _width, _height);
         bool rectangle = IsRectangle(path, m);
         bool first = _clip.Work == 0;
         bool had = !first;
@@ -115,12 +117,13 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         double total = _clip.Segments + segments;
         _clip = command.Mode switch
         {
-            ClipMode.Replace => new Clip(box, work, rectangle, segments),
+            ClipMode.Replace => new Clip(box, work, rectangle, segments, cover),
             // Two rectangles intersect to a rectangle, however many times it is done.
-            ClipMode.Intersect when rectangle && (first || _clip.IsRectangle) => new Clip(_clip.Box.Intersect(box), work, true, segments),
-            ClipMode.Intersect => new Clip(_clip.Box.Intersect(box), _clip.Work + work, false, total),
-            ClipMode.Union => first ? _clip : new Clip(_clip.Box.Union(box), _clip.Work + work, false, total),
-            _ => new Clip(_clip.Box, _clip.Work + work, false, total),
+            ClipMode.Intersect when rectangle && (first || _clip.IsRectangle) => new Clip(_clip.Box.Intersect(box), work, true, segments, Math.Min(_clip.Cover, cover)),
+            ClipMode.Intersect => new Clip(_clip.Box.Intersect(box), _clip.Work + work, false, total, Math.Min(_clip.Cover, cover)),
+            ClipMode.Union => first ? _clip : new Clip(_clip.Box.Union(box), _clip.Work + work, false, total, _clip.Cover + cover),
+            // Exclude and xor: what remains is not known from the two areas.
+            _ => new Clip(_clip.Box, _clip.Work + work, false, total, double.MaxValue),
         };
 
         // Every tile moves the outline into place. Outlines are combined only when there is a clip already (two rectangles cost next to
@@ -142,7 +145,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         {
             Vector2 d = Vector2.TransformNormal(command.Delta, _out);
             Box b = _clip.Box;
-            _clip = _clip with { Box = new Box(b.X0 + d.X, b.Y0 + d.Y, b.X1 + d.X, b.Y1 + d.Y).Intersect(_view) };
+            _clip = _clip with { Cover = double.MaxValue, Box = new Box(b.X0 + d.X, b.Y0 + d.Y, b.X1 + d.X, b.Y1 + d.Y).Intersect(_view) };
             Charge(PerShape + _clip.Work);
         }
     }
@@ -150,11 +153,11 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
     // ---- shapes --------------------------------------------------------------------------------------------------------
 
     // One shape: its box as seen through the clip, weighted by what a pixel of its brush costs, and the clip's edges under it.
-    private void Shape(Box box, double rows, double pixelWeight = 1)
+    private void Shape(Box box, double rows, double pixelWeight = 1, double covered = double.MaxValue)
     {
         Box seen = box.Intersect(_clip.Box);
         double clipRows = _clip.Work > 0 ? _clip.Work * Math.Min(1, (seen.Height + 1) / (_clip.Box.Height + 1)) : 0;
-        Charge(PerShape + rows + clipRows + (seen.Area * pixelWeight));
+        Charge(PerShape + rows + clipRows + (Math.Min(seen.Area, Math.Min(covered, _clip.Cover)) * pixelWeight));
     }
 
     // Building a brush costs what it copies; a gradient over a boundary also looks through the boundary for every pixel.
@@ -194,14 +197,18 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
             return;
         }
 
-        double rows = PathWork.Estimate(command.Path.ToDrawingPath(), Xf, _height);
+        OneImage.Drawing.Path outline = command.Path.ToDrawingPath();
+        double rows = PathWork.Estimate(outline, Xf, _height);
+
+        // What the shape covers, not its box: a map or a plot is full of long thin shapes.
+        double covered = Math.Min(box.Area, PathWork.Covered(outline, Xf, _width, _height));
         double weight = Brush(command.Brush, box);
         if (command.Mix != MixMode.CopyPen && command.Brush is SolidBrushSpec)
         {
             Charge(2 * box.Area);
         }
 
-        Shape(box, rows, weight);
+        Shape(box, rows, weight, covered);
     }
 
     public override void VisitStrokePath(StrokePathCommand command)
@@ -238,7 +245,7 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
         }
 
         Box seen = box.Intersect(_clip.Box);
-        Charge((passes * (PerShape + rows + (Math.Min(covered, seen.Area) * weight))) + (_clip.Work * Math.Min(1, (seen.Height + 1) / (_clip.Box.Height + 1))));
+        Charge((passes * (PerShape + rows + (Math.Min(covered, Math.Min(seen.Area, _clip.Cover)) * weight))) + (_clip.Work * Math.Min(1, (seen.Height + 1) / (_clip.Box.Height + 1))));
     }
 
     public override void VisitBlit(BlitCommand command)
@@ -505,5 +512,5 @@ internal sealed class MetafilePaintCost : DrawingCommandVisitor
     }
 
     // The clip as far as the estimate needs it: where it can show, and the edge work its outline adds to what is drawn through it.
-    private readonly record struct Clip(Box Box, double Work, bool IsRectangle, double Segments);
+    private readonly record struct Clip(Box Box, double Work, bool IsRectangle, double Segments, double Cover);
 }
