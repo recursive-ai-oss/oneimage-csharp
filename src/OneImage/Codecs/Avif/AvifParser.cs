@@ -43,6 +43,10 @@ internal static class AvifParser
         Code("pixi"u8), Code("pasp"u8), Code("a1lx"u8), Code("clli"u8), Code("mdcv"u8), Code("cclv"u8), Code("amve"u8),
     ];
 
+    // The file chooses its item IDs, and a number hashes to itself: IDs picked to share a bucket would make every
+    // insert walk all the earlier ones. HashCode.Combine is seeded per process.
+    internal static readonly IEqualityComparer<uint> ItemIds = EqualityComparer<uint>.Create(static (a, b) => a == b, static id => HashCode.Combine(id));
+
     private static uint Code(ReadOnlySpan<byte> fourcc) => BinaryPrimitives.ReadUInt32BigEndian(fourcc);
 
     private static ImageFormatException Bad(string what) => new("Invalid AVIF file: " + what + ".");
@@ -301,8 +305,8 @@ internal static class AvifParser
     private static AvifImage? ReadAlpha(ItemSet items, AvifImage primary, ImageLimits limits, ref long tilePixels)
     {
         // Which alpha image each item has: "auxl" points from the auxiliary image to the one it belongs to.
-        var alphaOf = new Dictionary<uint, uint>();
-        var isAlpha = new Dictionary<uint, bool>(); // One look at each item, however many references it makes.
+        var alphaOf = new Dictionary<uint, uint>(ItemIds);
+        var isAlpha = new Dictionary<uint, bool>(ItemIds); // One look at each item, however many references it makes.
         foreach (Reference reference in items.References)
         {
             if (reference.Type != Code("auxl"u8) || (items.TypeOf(reference.From) != Av01 && items.TypeOf(reference.From) != Grid))
@@ -559,9 +563,9 @@ internal static class AvifParser
 
     private sealed class ItemSet
     {
-        private readonly Dictionary<uint, uint> _types = [];
-        private readonly Dictionary<uint, AvifLocation> _locations = [];
-        private readonly Dictionary<uint, List<(int Index, bool Essential)>> _associations = [];
+        private readonly Dictionary<uint, uint> _types = new(ItemIds);
+        private readonly Dictionary<uint, AvifLocation> _locations = new(ItemIds);
+        private readonly Dictionary<uint, List<(int Index, bool Essential)>> _associations = new(ItemIds);
         private readonly List<(uint Type, ReadOnlyMemory<byte> Body)> _properties = [];
         private readonly Dictionary<(uint Type, uint From), uint[]> _targets = [];
 
