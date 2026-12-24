@@ -4,10 +4,10 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- These versions are also the minimums the packages declare, so they are the versions everything is built and tested against:
-         the PDF bridge on OnePDF 1.28.3, Text on OneFont 1.10.1. Raise them together when a newer sister release is adopted. -->
+         the PDF bridge on OnePDF 1.29.0, Text on OneFont 1.10.1. Raise them together when a newer sister release is adopted. -->
     <PackageVersion Include="RecursiveAI.OneFont" Version="1.10.1" />
-    <PackageVersion Include="RecursiveAI.OnePdf" Version="1.28.3" />
-    <PackageVersion Include="RecursiveAI.OnePdf.Fonts" Version="1.28.3" />
+    <PackageVersion Include="RecursiveAI.OnePdf" Version="1.29.0" />
+    <PackageVersion Include="RecursiveAI.OnePdf.Fonts" Version="1.29.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.2" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <!-- Reference and competitor libraries, used only by the tests and benchmarks. The library itself depends on nothing. -->
