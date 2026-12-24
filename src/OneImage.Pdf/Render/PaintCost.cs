@@ -1,3 +1,4 @@
+using OneImage.Drawing;
 using OnePdf;
 
 namespace OneImage.Pdf.Render;
@@ -15,7 +16,9 @@ internal static class PaintCost
 
     // A fixed charge for each thing drawn, for each path segment a cell looks at, and for a cell-sized layer.
     private const double PerShape = 256;
-    private const double PerSegment = 16;
+    private const double PerSegment = 4;
+    private const double PerClipSegment = 1;
+    private const double PerDash = 16;
     private const double PerLayer = CellRenderer.Cell * CellRenderer.Cell;
 
     /// <summary>Throws <see cref="ImageLimitException"/> when drawing the page at the given size would paint more than allowed.</summary>
@@ -89,27 +92,33 @@ internal static class PaintCost
     /// <summary>Walks a display list: the page's, or the cell of a tiling pattern as drawn into its tile.</summary>
     private sealed class Walk(Meter meter, PdfMatrix view, Box viewport, int depth, bool inCells) : PdfDevice
     {
-        private readonly List<(Box Box, double Segments)> _clips = [];
+        private readonly List<(Box Box, double Segments, double Rows, double Cover)> _clips = [];
         private readonly Box _viewport = viewport;
         private Box _clip = viewport;
         private double _clipSegments;
+        private double _clipRows;
+
+        // What the clip in force covers, at most; its box may be far larger.
+        private double _clipCover = double.MaxValue;
         private int _layers = depth;
 
         public override void FillPath(in PdfPath path, bool evenOdd, in PdfGraphicsState state)
         {
-            (Box box, double rows, _, int segments) = Measure(path, state.Ctm.Then(view));
+            (Box box, double rows, _, int segments, double covered) = Measure(path, state.Ctm.Then(view), fill: true);
             Box seen = box.Intersect(_clip);
             if (seen.Area > 0)
             {
-                meter.Add(rows);
-                Painted(seen.Area, seen, segments, state.FillColor, state);
+                // Every tile to the right of an edge takes it into account.
+                double columns = Math.Max(1, (seen.X1 - seen.X0) / CellRenderer.Cell);
+                meter.Add(rows * Math.Max(1, columns / 2));
+                Painted(Math.Min(seen.Area, covered), seen, segments, state.FillColor, state);
             }
         }
 
         public override void StrokePath(in PdfPath path, in PdfGraphicsState state)
         {
             PdfMatrix m = state.Ctm.Then(view);
-            (Box box, double rows, double length, int segments) = Measure(path, m);
+            (Box box, double rows, double length, int segments, _) = Measure(path, m, fill: false);
             double scale = PathConvert.MeanScale(m);
             double width = Math.Max(state.LineWidth * scale, 1);
             if (!double.IsFinite(width))
@@ -133,7 +142,7 @@ internal static class PaintCost
             }
 
             double dashes = period * scale >= 0.05 ? Math.Min(length / (period * scale) * dash.Length, 2_000_000) : 0;
-            meter.Add((rows * 4) + (dashes * PerSegment));
+            meter.Add((rows * 4) + (dashes * PerDash));
 
             // A long thin line paints far less than its box.
             Painted(Math.Min(seen.Area, length * (width + 1)), seen, segments * 2, state.StrokeColor, state);
@@ -147,25 +156,27 @@ internal static class PaintCost
 
         public override void PushClip(in PdfPath path, bool evenOdd, in PdfGraphicsState state)
         {
-            (Box box, double rows, _, int segments) = Measure(path, state.Ctm.Then(view));
-            _clips.Add((_clip, _clipSegments));
+            (Box box, double rows, _, int segments, double covered) = Measure(path, state.Ctm.Then(view), fill: true);
+            _clips.Add((_clip, _clipSegments, _clipRows, _clipCover));
             _clip = box.Intersect(_clip);
+            _clipCover = Math.Min(_clipCover, covered);
 
             // A rectangle stays a rectangle; any other outline is combined with the clip in force, in every cell.
             if (segments > 5)
             {
                 _clipSegments += segments;
-                meter.Add(rows + (_clipSegments * PerSegment * Cells(_clip)));
+                _clipRows += rows;
+                meter.Add(rows + (_clipSegments * PerClipSegment * Cells(_clip)));
             }
         }
 
-        public override void PushTextClip(in PdfGraphicsState state) => _clips.Add((_clip, _clipSegments));
+        public override void PushTextClip(in PdfGraphicsState state) => _clips.Add((_clip, _clipSegments, _clipRows, _clipCover));
 
         public override void PopClip()
         {
             if (_clips.Count > 0)
             {
-                (_clip, _clipSegments) = _clips[^1];
+                (_clip, _clipSegments, _clipRows, _clipCover) = _clips[^1];
                 _clips.RemoveAt(_clips.Count - 1);
             }
         }
@@ -207,10 +218,11 @@ internal static class PaintCost
 
         public override void DrawImage(in PdfImage image, in PdfGraphicsState state)
         {
-            Box seen = Box.Of(new PdfBounds(0, 0, 1, 1), state.Ctm.Then(view)).Intersect(_clip);
+            PdfMatrix m = state.Ctm.Then(view);
+            Box seen = Box.Of(new PdfBounds(0, 0, 1, 1), m).Intersect(_clip);
             if (seen.Area > 0)
             {
-                Painted(seen.Area, seen, 4, state.FillColor, state);
+                Painted(Math.Min(seen.Area, Math.Abs(m.Determinant)), seen, 4, state.FillColor, state);
             }
         }
 
@@ -218,8 +230,9 @@ internal static class PaintCost
         {
             if (_clip.Area > 0)
             {
-                Shade(shading, state.Ctm.Then(view), _clip, _clip.Area);
-                Painted(_clip.Area, _clip, 4, null, state);
+                double area = Math.Min(_clip.Area, _clipCover);
+                Shade(shading, state.Ctm.Then(view), _clip, area);
+                Painted(area, _clip, 4, null, state);
             }
         }
 
@@ -250,10 +263,18 @@ internal static class PaintCost
         {
             // Every cell the shape reaches converts the whole path, and the clip with it.
             double cells = Cells(seen);
-            double cost = area + PerShape + ((segments + _clipSegments) * PerSegment * cells);
+            area = Math.Min(area, _clipCover);
+            double cost = area + PerShape + (((segments * PerSegment) + (_clipSegments * PerClipSegment)) * cells);
             if (state.SoftMaskId != 0)
             {
                 cost += (cells * PerLayer) + area;
+            }
+
+            if (_clipRows > 0)
+            {
+                // Each cell draws the clip's edges again: those crossing its rows, in it or to its left.
+                double tall = Math.Min(1, (seen.Y1 - seen.Y0 + CellRenderer.Cell) / Math.Max(_clip.Y1 - _clip.Y0, 1));
+                cost += _clipRows * tall * Math.Max(1, (seen.X1 - seen.X0) / CellRenderer.Cell / 2);
             }
 
             meter.Add(cost);
@@ -283,9 +304,11 @@ internal static class PaintCost
                 ReadOnlySpan<double> verts = mesh.Vertices.Span;
                 ReadOnlySpan<int> triangles = mesh.Triangles.Span;
                 int stride = mesh.VertexStride;
+                Span<double> corners = stackalloc double[6];
                 for (int t = 0; t + 2 < triangles.Length && stride >= 2; t += 3)
                 {
                     Box box = Box.Nothing;
+                    corners.Clear();
                     for (int k = 0; k < 3; k++)
                     {
                         long at = (long)triangles[t + k] * stride;
@@ -293,10 +316,12 @@ internal static class PaintCost
                         {
                             (double x, double y) = toDevice.Transform(verts[(int)at], verts[(int)at + 1]);
                             box = box.Include(x, y);
+                            (corners[2 * k], corners[(2 * k) + 1]) = (x, y);
                         }
                     }
 
-                    double covered = box.Intersect(seen).Area;
+                    double twice = ((corners[2] - corners[0]) * (corners[5] - corners[1])) - ((corners[4] - corners[0]) * (corners[3] - corners[1]));
+                    double covered = Math.Min(box.Intersect(seen).Area, Math.Abs(twice) / 2);
                     if (covered > 0)
                     {
                         meter.Add(covered);
@@ -362,15 +387,19 @@ internal static class PaintCost
 
         private static long Q(double v) => (long)Math.Clamp(Math.Round(v * 65536), -4e18, 4e18);
 
-        // The box of a path in device pixels, the pixel rows its edges cross, its length and its segment count.
-        private (Box Box, double Rows, double Length, int Segments) Measure(in PdfPath path, in PdfMatrix m)
+        // The box of a path in device pixels, the pixel rows its edges cross, its length, its segment count and, for a fill, what it
+        // covers at most.
+        private (Box Box, double Rows, double Length, int Segments, double Covered) Measure(in PdfPath path, in PdfMatrix m, bool fill)
         {
             ReadOnlySpan<double> points = path.Points.Span;
+            ReadOnlySpan<byte> verbs = path.VerbBytes.Span;
+            double[] device = System.Buffers.ArrayPool<double>.Shared.Rent(Math.Max(points.Length, 2));
             Box box = Box.Nothing;
             double rows = 0, length = 0, x = 0, y = 0;
             for (int i = 0; i + 1 < points.Length; i += 2)
             {
                 (double nx, double ny) = m.Transform(points[i], points[i + 1]);
+                (device[i], device[i + 1]) = (nx, ny);
                 box = box.Include(nx, ny);
                 if (i > 0)
                 {
@@ -382,7 +411,23 @@ internal static class PaintCost
                 (x, y) = (nx, ny);
             }
 
-            return (box, double.IsFinite(rows) ? rows : 0, double.IsFinite(length) ? length : 0, path.VerbBytes.Length);
+            // Each subpath is filled as its own contour.
+            double covered = 0;
+            int from = 0, at = 0;
+            for (int i = 0; fill && i < verbs.Length; i++)
+            {
+                if ((PdfPathVerb)verbs[i] == PdfPathVerb.Move)
+                {
+                    covered += PathWork.Covered(device.AsSpan(from, at - from), _viewport.X1, _viewport.Y1);
+                    from = at;
+                }
+
+                at = Math.Min(points.Length & ~1, at + ((PdfPathVerb)verbs[i] switch { PdfPathVerb.Move or PdfPathVerb.Line => 2, PdfPathVerb.Curve => 6, _ => 0 }));
+            }
+
+            covered += fill ? PathWork.Covered(device.AsSpan(from, at - from), _viewport.X1, _viewport.Y1) : 0;
+            System.Buffers.ArrayPool<double>.Shared.Return(device);
+            return (box, double.IsFinite(rows) ? rows : 0, double.IsFinite(length) ? length : 0, verbs.Length, covered);
         }
     }
 }

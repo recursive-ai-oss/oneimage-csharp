@@ -48,4 +48,36 @@ public class PaintCostTests
         string form = RegionTests.Obj("/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency /I true >>", "0 0 1 1 re f");
         Refused(TestPdf.Page(Repeat("/F Do\n", 40_000), "/XObject << /F 5 0 R >>", extra: new[] { form }));
     }
+
+    [Fact]
+    public void ThousandsOfThinDiagonalsAreDrawn()
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < 3000; i++)
+        {
+            int x = (i % 400) - 200;
+            sb.Append($"{x} 0 m {x + 1} 0 l {x + 201} 200 l {x + 200} 200 l h f\n");
+        }
+
+        Assert.Contains(Render(TestPdf.Page(sb.ToString())), p => p.R < 64);
+    }
+
+    [Fact]
+    public void ALongClipOutlineOverThousandsOfShapesIsDrawn()
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < 10_000; i++)
+        {
+            double a = i * Math.PI / 5000;
+            sb.Append(System.Globalization.CultureInfo.InvariantCulture, $"{100 + (90 * Math.Cos(a)):F3} {100 + (90 * Math.Sin(a)):F3} {(i == 0 ? 'm' : 'l')}\n");
+        }
+
+        sb.Append("h W n\n");
+        for (int i = 0; i < 13_000; i++)
+        {
+            sb.Append($"{40 + (i % 119)} {40 + (i % 113)} 4 3 re f\n");
+        }
+
+        Assert.Contains(Render(TestPdf.Page(sb.ToString())), p => p == new Rgba32(0, 0, 0, 255));
+    }
 }
