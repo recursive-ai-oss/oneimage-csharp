@@ -158,7 +158,7 @@ Rendering a loaded layer tree and comparing with the file's own stored composite
 
 | Limit | Default | What it bounds |
 |---|---|---|
-| `PsdLimits.MaxPaintPasses` | 1,000 (never less than 2^29 pixels) | painting when the layers are rendered: each visible layer's pixels of the canvas, once more per effect, plus the edge work of vector mask paths, as a multiple of the canvas |
+| `PsdLimits.MaxPaintPasses` | 1,000 (never less than 2^29 pixels) | painting when the layers are rendered: for each layer that is drawn (not hidden or in a hidden group) its pixels of the canvas, limited to the rectangle of a mask that hides everything outside it, once more per effect (widened by the reach of the effects), plus the edge work of vector mask paths, as a multiple of the canvas |
 | `ImageLimits.MaxTotalPixels` | 2^30 | also the sum of the pixels of the masks built from vector paths; each takes only its path's box |
 | `PsdLimits.MaxLayerExpansionRatio` | 100 (only above 1 GiB) | the decoded bytes of ZIP-compressed layers and masks, as a multiple of the file size |
 
