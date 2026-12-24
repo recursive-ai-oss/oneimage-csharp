@@ -590,4 +590,39 @@ public class SvgLimitsTests
         Assert.ThrowsAny<OperationCanceledException>(() => image.ToArray<Rgba32>(cancellationToken: cancelled.Token));
         Assert.Equal(new Rgba32(200, 200, 200, 255), image.ToArray<Rgba32>()[210]);
     }
+
+    private const string Full = "<rect width='1000' height='1000' fill-opacity='.5'/>";
+
+    private static string Canvas1000(string body) => Svg(body, "width='1000' height='1000'");
+
+    [Fact]
+    public void PaintingTheSamePixelsThousandsOfTimesIsRefusedBeforeDrawing()
+    {
+        string tens = string.Concat(Enumerable.Range(1, 3).Select(i => $"<g id='l{i}'>{Repeat($"<use href='#l{i - 1}'/>", 10)}</g>"));
+        string nested = Canvas1000($"<defs><rect id='l0' width='1000' height='1000'/>{tens}</defs>{Repeat("<use href='#l3'/>", 10)}");
+        Refused("paint, nested use", () => SvgRenderTests.Load(nested).ToArray<Rgba32>());
+
+        // A region and a thumbnail get the answer of the whole render; identifying the picture still works.
+        Image image = SvgRenderTests.Load(nested);
+        Assert.Equal(1000, image.Width);
+        Refused("paint, region", () => image.Crop(0, 0, 4, 4).ToArray<Rgba32>());
+    }
+
+    [Fact]
+    public void ThePaintingAllowanceIsAMultipleOfTheRenderWithAFloor()
+    {
+        // 600 million pixels on a 1,000,000 pixel picture: within 1,000 times, past 100 times (where the floor of 2^29 holds).
+        string svg = Canvas1000(Repeat(Full, 600));
+        Refused("paint, lowered", () => Image.Load(Encoding.UTF8.GetBytes(svg), With(new SvgLimits { MaxPaintPasses = 100 })).ToArray<Rgba32>());
+        Image.Load(Encoding.UTF8.GetBytes(Canvas1000(Repeat(Full, 20))), With(new SvgLimits { MaxPaintPasses = 1 })).ToArray<Rgba32>();
+        Refused("paint, default", () => SvgRenderTests.Load(Canvas1000(Repeat(Full, 1100))).ToArray<Rgba32>());
+    }
+
+    [Fact]
+    public void LongThinLinesAreNotCountedByTheirBoxes()
+    {
+        // 2,000 diagonals: their boxes add up to 2,000 canvases, what they paint to a few.
+        string lines = string.Concat(Enumerable.Range(0, 2000).Select(i => $"<line x1='0' y1='0' x2='1000' y2='{(i % 100) + 900}' stroke='black'/>"));
+        SvgRenderTests.Load(Canvas1000(lines)).ToArray<Rgba32>();
+    }
 }

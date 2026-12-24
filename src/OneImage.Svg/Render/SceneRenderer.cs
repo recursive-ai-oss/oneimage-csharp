@@ -27,6 +27,12 @@ internal static class SceneRenderer
     {
         double sx = targetWidth / scene.Width;
         double sy = targetHeight / scene.Height;
+        double allowed = Math.Max(SvgLimits.PaintFloor, (double)limits.MaxPaintPasses * targetWidth * targetHeight);
+        if (scene.Cost.At(sx, sy) > allowed)
+        {
+            throw new ImageLimitException($"Drawing the SVG would paint more than {limits.MaxPaintPasses} times its {targetWidth} x {targetHeight} pixels (check use references and large shapes drawn over one another).");
+        }
+
         var scale = Affine.Scale(sx, sy);
         int bandRows = Math.Clamp(MaxBandPixels / Math.Max(region.Width, 1), 1, MaxBandRows);
         var hits = new List<int>();

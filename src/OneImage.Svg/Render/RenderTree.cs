@@ -368,6 +368,11 @@ internal sealed class SvgScene
 
     public BoundsGrid? Grid { get; }
 
+    private PaintCost? _cost;
+
+    /// <summary>Gets what drawing the scene paints, worked out on first use.</summary>
+    public PaintCost Cost => _cost ??= PaintCost.Of(this);
+
     /// <summary>Gets the boxes of the elements; <see langword="null"/> unless the scene was built to measure boxes.</summary>
     public Dictionary<Dom.SvgElement, BoxRecord>? Boxes { get; set; }
 }
