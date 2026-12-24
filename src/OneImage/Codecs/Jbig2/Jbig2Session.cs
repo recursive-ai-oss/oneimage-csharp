@@ -726,6 +726,7 @@ internal sealed class Jbig2Session
 
             if (o is Jbig2SymbolDictionaryResult d)
             {
+                _work.ChargeInstances(d.Symbols.Length);
                 inSymbols.AddRange(d.Symbols);
                 lastDictionary = d;
                 if (inSymbols.Count > _work.Jbig2.MaxSymbolsPerDictionary)
@@ -845,6 +846,7 @@ internal sealed class Jbig2Session
 
             if (o is Jbig2SymbolDictionaryResult d)
             {
+                _work.ChargeInstances(d.Symbols.Length);
                 symbols.AddRange(d.Symbols);
                 if (symbols.Count > _work.Jbig2.MaxSymbolsPerDictionary)
                 {

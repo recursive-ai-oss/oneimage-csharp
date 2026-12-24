@@ -26,7 +26,10 @@ internal sealed class Jbig2Limits
     /// <summary>Gets the most bytes of symbol and pattern bitmaps the decoder keeps for later segments, summed over dictionaries.</summary>
     public long MaxRetainedBytes { get; init; } = 1L << 27;
 
-    /// <summary>Gets the most symbol instances (text region symbols, aggregated symbols) drawn in one stream.</summary>
+    /// <summary>
+    /// Gets the most symbol instances (text region symbols, aggregated symbols) drawn in one stream, counting also every symbol a
+    /// segment takes over from the dictionaries it refers to.
+    /// </summary>
     public long MaxInstances { get; init; } = 1L << 25;
 
     /// <summary>Gets the most pixels the decoder allocates and decodes in total, over all regions, symbols and planes.</summary>
@@ -46,12 +49,19 @@ internal sealed class Jbig2Limits
 
     /// <summary>Gets the most cells in a halftone grid.</summary>
     public long MaxHalftoneCells { get; init; } = 1L << 24;
+
+    /// <summary>
+    /// Gets the most pixels that symbol instances and halftone patterns may write into regions, counted again wherever they land
+    /// on one another (default 2^32, sixteen times the largest page).
+    /// </summary>
+    public long MaxComposedPixels { get; init; } = 1L << 32;
 }
 
 /// <summary>The running totals and settings of one decode: limits, cancellation and the work counters.</summary>
 internal sealed class Jbig2Work
 {
     private long _pixels;
+    private long _composed;
     private long _instances;
     private long _retained;
 
@@ -81,6 +91,18 @@ internal sealed class Jbig2Work
         {
             throw new ImageLimitException($"The JBIG2 data asks for more than {Jbig2.MaxDecodedPixels} decoded pixels in total.");
         }
+    }
+
+    /// <summary>Counts pixels written by placed symbols and patterns, which may cover one another any number of times.</summary>
+    public void ChargeComposed(long pixels)
+    {
+        _composed += pixels;
+        if (_composed > Jbig2.MaxComposedPixels || _composed < 0)
+        {
+            throw new ImageLimitException($"The JBIG2 data places more than {Jbig2.MaxComposedPixels} pixels of symbols and patterns.");
+        }
+
+        Cancellation.ThrowIfCancellationRequested();
     }
 
     /// <summary>Counts symbol instances against the budget.</summary>
