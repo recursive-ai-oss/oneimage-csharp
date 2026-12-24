@@ -5,6 +5,7 @@ using OneImage.TestSupport;
 
 namespace OneImage.Tests.Gif;
 
+[Collection(MemoryMeasurement.Name)]
 public class GifMalformedTests
 {
     private static readonly byte[] Pal = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
