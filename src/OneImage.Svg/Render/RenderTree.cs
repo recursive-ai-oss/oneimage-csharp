@@ -167,12 +167,16 @@ internal sealed class RLayer : RNode
 
 /// <summary>
 /// A raster picture read from a <c>data:</c> URI: the decoded-on-demand image and its pixels as the renderer samples them, shared by every
-/// node that draws it (a picture reached through many <c>use</c> elements is decoded once).
+/// element that draws the same data. Each size it is drawn at is decoded once; the decoded source is not kept.
 /// </summary>
 internal sealed class RasterSource
 {
+    // Sizes kept even when fewer were counted, for renders at other scales.
+    private const int MinKept = 4;
+
     private readonly object _gate = new();
-    private SampledPixels? _prepared;
+    private readonly List<((int Width, int Height, ResamplingFilter Filter, bool ToSrgb) Key, SampledPixels Pixels)> _prepared = [];
+    private readonly HashSet<(int Width, int Height, bool Enlargeable)> _counted = [];
     private bool _failed;
 
     public RasterSource(Image image) => Image = image;
@@ -180,12 +184,15 @@ internal sealed class RasterSource
     /// <summary>Gets the picture; its pixels are not read until <see cref="Prepared"/> asks.</summary>
     public Image Image { get; }
 
+    /// <summary>Records a size the scene draws the picture at; true the first time, when its pixels are to be charged.</summary>
+    public bool CountSize(int width, int height, bool enlargeable) => _counted.Add((width, height, enlargeable));
+
     /// <summary>
-    /// Returns the raster as 8-bit straight RGBA, in sRGB, shrunk to <paramref name="width"/> x <paramref name="height"/> when that is smaller than
+    /// Returns the raster as 8-bit straight RGBA, resampled to <paramref name="width"/> x <paramref name="height"/> when that differs from
     /// the picture (so a picture drawn small is filtered, not skipped over), kept for the next tile at the same size. A picture that cannot be
     /// decoded draws nothing (<see langword="null"/>), now and for every later tile.
     /// </summary>
-    public SampledPixels? Prepared(int width, int height)
+    public SampledPixels? Prepared(int width, int height, CancellationToken cancel, ResamplingFilter filter = ResamplingFilter.Auto, bool toSrgb = true)
     {
         lock (_gate)
         {
@@ -194,15 +201,20 @@ internal sealed class RasterSource
                 return null;
             }
 
-            if (_prepared is not null && _prepared.Width == width && _prepared.Height == height)
+            var key = (width, height, filter, toSrgb);
+            for (int i = _prepared.Count - 1; i >= 0; i--)
             {
-                return _prepared;
+                if (_prepared[i].Key == key)
+                {
+                    return _prepared[i].Pixels;
+                }
             }
 
+            cancel.ThrowIfCancellationRequested();
+            Image src = Image;
             try
             {
-                Image src = Image;
-                if (src.Metadata.EmbeddedColorProfile is not null || src.Format.Model == ColorModel.Cmyk)
+                if (toSrgb && (src.Metadata.EmbeddedColorProfile is not null || src.Format.Model == ColorModel.Cmyk))
                 {
                     try
                     {
@@ -214,19 +226,32 @@ internal sealed class RasterSource
                     }
                 }
 
-                if (width != src.Width || height != src.Height)
+                if (width != src.Width || height != src.Height || filter != ResamplingFilter.Auto)
                 {
                     // Shrinking uses the library's default filter, wide enough not to alias; on encoded values, like the rest of the drawing.
-                    src = src.Resize(width, height, Fit.Stretch, linear: false);
+                    src = src.Resize(width, height, Fit.Stretch, filter: filter, linear: false);
                 }
 
-                return _prepared = new SampledPixels(src.ToArray<Rgba32>(), width, height);
+                var pixels = new SampledPixels(src.ToArray<Rgba32>(cancellationToken: cancel), width, height);
+                if (_prepared.Count >= Math.Max(MinKept, _counted.Count))
+                {
+                    _prepared.RemoveAt(0);
+                }
+
+                _prepared.Add((key, pixels));
+                return pixels;
             }
             catch (ImageFormatException)
             {
                 // A truncated or corrupt picture is a dangling image: nothing is drawn.
                 _failed = true;
                 return null;
+            }
+            finally
+            {
+                // What was decoded on the way (the source, converted and resampled tiles) is not needed again.
+                src.ReleaseDecodedPixels();
+                Image.ReleaseDecodedPixels();
             }
         }
     }
@@ -342,6 +367,11 @@ internal sealed class SvgScene
     public bool RootOverflowVisible { get; init; }
 
     public BoundsGrid? Grid { get; }
+
+    private PaintCost? _cost;
+
+    /// <summary>Gets what drawing the scene paints, worked out on first use.</summary>
+    public PaintCost Cost => _cost ??= PaintCost.Of(this);
 
     /// <summary>Gets the boxes of the elements; <see langword="null"/> unless the scene was built to measure boxes.</summary>
     public Dictionary<Dom.SvgElement, BoxRecord>? Boxes { get; set; }

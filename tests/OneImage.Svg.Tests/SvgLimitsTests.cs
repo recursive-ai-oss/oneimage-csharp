@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
@@ -540,5 +541,88 @@ public class SvgLimitsTests
     {
         Rgba32[] pixels = SvgRenderTests.Pixels(Svg("<style>.b.a{fill:#00ff00}</style><rect class='b a b a' width='20' height='20'/>"), 20);
         Assert.Equal(new Rgba32(0, 255, 0, 255), pixels[0]);
+    }
+
+    // A data: URI of a gray PNG, side x side pixels.
+    private static string Png(int side, byte level)
+    {
+        using var canvas = new Canvas(side, side, PixelFormat.Rgba8);
+        canvas.Clear(new Rgba32(level, level, level, 255));
+        using var png = new MemoryStream();
+        canvas.Snapshot().Save(png, PngFormat.Instance);
+        return "data:image/png;base64," + Convert.ToBase64String(png.ToArray());
+    }
+
+    [Theory]
+    [InlineData("image")]
+    [InlineData("feImage")]
+    public void TheSamePictureIsCountedOnce(string element)
+    {
+        string href = Png(100, 40);
+        string one = element == "image"
+            ? $"<image width='20' height='20' href='{href}'/>"
+            : $"<filter id='f{{0}}'><feImage href='{href}'/></filter><rect width='20' height='20' filter='url(#f{{0}})'/>";
+        string svg = Svg(string.Concat(Enumerable.Range(0, 20).Select(i => one.Replace("{0}", i.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))));
+        Draw(svg, With(new SvgLimits { MaxTotalImagePixels = 100 * 100 }));
+        Refused("image pixels", () => Draw(svg, With(new SvgLimits { MaxTotalImagePixels = (100 * 100) - 1 })));
+    }
+
+    [Fact]
+    public void PicturesAndTheirSizesShareOneTotal()
+    {
+        string two = Svg($"<image width='20' height='20' href='{Png(100, 40)}'/><image width='20' height='20' href='{Png(100, 80)}'/>");
+        string twoSizes = Svg($"<image width='20' height='20' href='{Png(100, 40)}'/><image width='10' height='10' href='{Png(100, 40)}'/>");
+        var enough = new SvgLimits { MaxTotalImagePixels = 2 * 100 * 100 };
+        var short_ = new SvgLimits { MaxTotalImagePixels = (2 * 100 * 100) - 1 };
+        foreach (string svg in new[] { two, twoSizes })
+        {
+            Draw(svg, With(enough));
+            Refused("image pixels total", () => Draw(svg, With(short_)));
+        }
+    }
+
+    [Fact]
+    public void ACancelledRenderDoesNotSpoilThePicture()
+    {
+        Image image = SvgRenderTests.Load(Svg($"<image width='20' height='20' href='{Png(100, 200)}'/>"));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => image.ToArray<Rgba32>(cancellationToken: cancelled.Token));
+        Assert.Equal(new Rgba32(200, 200, 200, 255), image.ToArray<Rgba32>()[210]);
+    }
+
+    private const string Full = "<rect width='1000' height='1000' fill-opacity='.5'/>";
+
+    private static string Canvas1000(string body) => Svg(body, "width='1000' height='1000'");
+
+    [Fact]
+    public void PaintingTheSamePixelsThousandsOfTimesIsRefusedBeforeDrawing()
+    {
+        string tens = string.Concat(Enumerable.Range(1, 3).Select(i => $"<g id='l{i}'>{Repeat($"<use href='#l{i - 1}'/>", 10)}</g>"));
+        string nested = Canvas1000($"<defs><rect id='l0' width='1000' height='1000'/>{tens}</defs>{Repeat("<use href='#l3'/>", 10)}");
+        Refused("paint, nested use", () => SvgRenderTests.Load(nested).ToArray<Rgba32>());
+
+        // A region and a thumbnail get the answer of the whole render; identifying the picture still works.
+        Image image = SvgRenderTests.Load(nested);
+        Assert.Equal(1000, image.Width);
+        Refused("paint, region", () => image.Crop(0, 0, 4, 4).ToArray<Rgba32>());
+    }
+
+    [Fact]
+    public void ThePaintingAllowanceIsAMultipleOfTheRenderWithAFloor()
+    {
+        // 600 million pixels on a 1,000,000 pixel picture: within 1,000 times, past 100 times (where the floor of 2^29 holds).
+        string svg = Canvas1000(Repeat(Full, 600));
+        Refused("paint, lowered", () => Image.Load(Encoding.UTF8.GetBytes(svg), With(new SvgLimits { MaxPaintPasses = 100 })).ToArray<Rgba32>());
+        Image.Load(Encoding.UTF8.GetBytes(Canvas1000(Repeat(Full, 20))), With(new SvgLimits { MaxPaintPasses = 1 })).ToArray<Rgba32>();
+        Refused("paint, default", () => SvgRenderTests.Load(Canvas1000(Repeat(Full, 1100))).ToArray<Rgba32>());
+    }
+
+    [Fact]
+    public void LongThinLinesAreNotCountedByTheirBoxes()
+    {
+        // 2,000 diagonals: their boxes add up to 2,000 canvases, what they paint to a few.
+        string lines = string.Concat(Enumerable.Range(0, 2000).Select(i => $"<line x1='0' y1='0' x2='1000' y2='{(i % 100) + 900}' stroke='black'/>"));
+        SvgRenderTests.Load(Canvas1000(lines)).ToArray<Rgba32>();
     }
 }

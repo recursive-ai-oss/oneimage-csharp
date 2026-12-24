@@ -41,6 +41,28 @@ public sealed class SvgLimits
     public int MaxInstances { get; init; } = 500_000;
 
     /// <summary>
+    /// Gets how many pixels of embedded raster pictures one document may ask to have decoded: the width times the height of each
+    /// distinct <c>data:</c> picture (the same data used by many elements is one picture), counted again for every further size
+    /// it is drawn at; a picture an <c>feImage</c> enlarges counts at the enlarged size. Nested SVG images and color-glyph bitmaps
+    /// share the total. It bounds both the decoding work and the memory the decoded pictures hold (4 bytes a pixel). A document
+    /// past it fails with <see cref="ImageLimitException"/> before any picture is decoded. Default 268,435,456 (2^28).
+    /// </summary>
+    public long MaxTotalImagePixels { get; init; } = 1L << 28;
+
+    // Small renders may paint this much whatever the multiple says.
+    internal const long PaintFloor = 1L << 29;
+
+    /// <summary>
+    /// Gets how many times over a render may paint its own pixels. What is painted is estimated from the render tree before drawing:
+    /// the box of each fill, the length times the width of each stroke (at most its box), each layer once and once more per filter
+    /// primitive and merge input, masks, pattern tiles and nested documents, plus the edge work of the paths and 256 per shape.
+    /// The allowance is this multiple of the pixels of the whole picture at the size asked for, and never less than 2^29, so a
+    /// region read gets the same answer as a whole one. A document past it fails with <see cref="ImageLimitException"/> when its
+    /// pixels are first asked for (not at identify). Default 1,000.
+    /// </summary>
+    public int MaxPaintPasses { get; init; } = 1000;
+
+    /// <summary>
     /// Gets how much element content one render tree may read, counting it again every time it is read: the characters of an
     /// element's attributes and properties, plus 16 per property and per element, each time the element is instantiated, walked or
     /// referred to (by <c>use</c>, markers, masks, clips, patterns, gradients and filters). This bounds the work that
