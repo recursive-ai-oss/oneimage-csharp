@@ -40,6 +40,15 @@ public sealed class SvgLimits
     /// </summary>
     public int MaxInstances { get; init; } = 500_000;
 
+    /// <summary>
+    /// Gets how much element content one render tree may read, counting it again every time it is read: the characters of an
+    /// element's attributes and properties, plus 16 per property and per element, each time the element is instantiated, walked or
+    /// referred to (by <c>use</c>, markers, masks, clips, patterns, gradients and filters). This bounds the work that
+    /// <see cref="MaxInstances"/> does not see: a long attribute or skipped child elements behind many <c>use</c> copies. A
+    /// document past it fails with <see cref="ImageLimitException"/>. Default 268,435,456 (2^28).
+    /// </summary>
+    public long MaxInstancedContent { get; init; } = 1L << 28;
+
     /// <summary>Gets how deep <c>use</c> references may chain (a <c>use</c> of a group containing a <c>use</c> ...). Default 32.</summary>
     public int MaxReferenceDepth { get; init; } = 32;
 
@@ -66,7 +75,9 @@ public sealed class SvgLimits
     public int MaxCssRules { get; init; } = 20_000;
 
     /// <summary>
-    /// Gets how many selector matching steps (one per simple-selector test or ancestor/sibling move) the cascade may spend on one document.
+    /// Gets how many selector matching steps (one per simple-selector test or ancestor/sibling move, eight per declaration a matched
+    /// rule applies to an element, and one per 64 characters or attributes an attribute selector has to search) the cascade may spend
+    /// on one document.
     /// Honest style sheets use a small fraction of this because rules are indexed by id, class and type; a hostile one is stopped with
     /// <see cref="ImageLimitException"/>. Default 100 million.
     /// </summary>

@@ -70,6 +70,36 @@ internal sealed class SvgElement
 
     public Dictionary<string, string> Props { get; } = new(StringComparer.Ordinal);
 
+    private long _weight;
+
+    /// <summary>
+    /// Gets what reading this element costs against <see cref="SvgLimits.MaxInstancedContent"/>: 16, the characters of its
+    /// attributes, and 16 plus the characters for each property. Children are not included. Fixed once the cascade has run.
+    /// </summary>
+    public long Weight
+    {
+        get
+        {
+            if (_weight == 0)
+            {
+                long w = 16;
+                foreach (string v in Attrs.Values)
+                {
+                    w += v.Length;
+                }
+
+                foreach (string v in Props.Values)
+                {
+                    w += 16 + v.Length;
+                }
+
+                _weight = w;
+            }
+
+            return _weight;
+        }
+    }
+
     public List<SvgElement> Children { get; } = [];
 
     /// <summary>Gets the character data and child elements of a text content element (<c>text</c>, <c>tspan</c>, <c>textPath</c>, <c>tref</c>, <c>a</c>) in document order; <see langword="null"/> for every other element.</summary>
@@ -292,6 +322,7 @@ internal sealed class SvgDocument
         {
             foreach (CssRule r in hits)
             {
+                matcher!.Spend(8L * r.Declarations.Length);
                 foreach (CssDeclaration d in r.Declarations)
                 {
                     if (d.Important)
@@ -330,6 +361,7 @@ internal sealed class SvgDocument
         {
             foreach (CssRule r in hits)
             {
+                matcher!.Spend(8L * r.Declarations.Length);
                 foreach (CssDeclaration d in r.Declarations)
                 {
                     if (d.Important)
@@ -395,7 +427,18 @@ internal sealed class SvgDocument
             string[] tokens = cls.Split([' ', '\t', '\n', '\r', '\f'], StringSplitOptions.RemoveEmptyEntries);
             if (tokens.Length > 0)
             {
-                e.Classes = tokens;
+                // Sorted and without repeats, so that a class selector is a binary search however long the list is.
+                Array.Sort(tokens, StringComparer.Ordinal);
+                int kept = 1;
+                for (int i = 1; i < tokens.Length; i++)
+                {
+                    if (!string.Equals(tokens[i], tokens[kept - 1], StringComparison.Ordinal))
+                    {
+                        tokens[kept++] = tokens[i];
+                    }
+                }
+
+                e.Classes = tokens[..kept];
             }
         }
 

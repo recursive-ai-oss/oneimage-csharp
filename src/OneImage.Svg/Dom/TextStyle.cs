@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Globalization;
 
 namespace OneImage.Svg.Dom;
@@ -487,7 +488,13 @@ internal sealed class TextStyle
         }
     }
 
-    internal static string[] ParseFamilies(string value)
+    internal static string[] ParseFamilies(string value) =>
+        value.Length > 64 ? LongFamilyLists.GetValue(value, SplitFamilies) : SplitFamilies(value);
+
+    // A long list is split once however many copies of its element are drawn, and the copies share the result.
+    private static readonly ConditionalWeakTable<string, string[]> LongFamilyLists = new();
+
+    private static string[] SplitFamilies(string value)
     {
         var list = new List<string>();
         int i = 0;

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Globalization;
 using OneImage.Svg.Dom;
 
@@ -625,6 +626,19 @@ internal sealed partial class SceneBuilder
         return null;
     }
 
+    // The primitive children of a filter element, found once however many elements use the filter.
+    private SvgElement[] PrimitivesOf(SvgElement filter)
+    {
+        if (!_filterPrimitives.TryGetValue(filter, out SvgElement[]? found))
+        {
+            _filterPrimitives[filter] = found = [.. filter.Children.Where(c => PrimitiveNames.Contains(c.Name))];
+        }
+
+        return found;
+    }
+
+    private readonly Dictionary<SvgElement, SvgElement[]> _filterPrimitives = [];
+
     private RFilter? BuildFilterElement(SvgElement fe, Deco deco, Box? box)
     {
         List<SvgElement> chain = FilterChain(fe);
@@ -658,8 +672,23 @@ internal sealed partial class SceneBuilder
             return null;
         }
 
-        SvgElement? holder = chain.Find(f => f.Children.Exists(c => PrimitiveNames.Contains(c.Name)));
-        if (holder is null)
+        foreach (SvgElement link in chain)
+        {
+            Charge(link);
+        }
+
+        // The primitives of the first filter in the chain that has any.
+        SvgElement[] primitives = [];
+        foreach (SvgElement link in chain)
+        {
+            primitives = PrimitivesOf(link);
+            if (primitives.Length > 0)
+            {
+                break;
+            }
+        }
+
+        if (primitives.Length == 0)
         {
             return null;
         }
@@ -676,19 +705,21 @@ internal sealed partial class SceneBuilder
             var prims = new List<FePrimitive>();
             var names = new Dictionary<string, int>(StringComparer.Ordinal);
             var subs = new List<(double X, double Y, double W, double H)>();
-            foreach (SvgElement child in holder.Children)
+            foreach (SvgElement child in primitives)
             {
-                if (!PrimitiveNames.Contains(child.Name))
-                {
-                    continue;
-                }
-
                 if (prims.Count >= _limits.MaxFilterPrimitives)
                 {
                     throw new ImageLimitException($"A filter has more than {_limits.MaxFilterPrimitives} primitives.");
                 }
 
+                // A primitive is read with its own children (merge nodes, transfer functions, the light source).
                 Count();
+                Charge(child);
+                foreach (SvgElement node in child.Children)
+                {
+                    Charge(node);
+                }
+
                 FePrimitive p = BuildPrimitive(child, prims.Count, names, primObj, box, (rx, ry, rw, rh), deco, prims);
                 prims.Add(p);
                 if (child.Attr("result") is { Length: > 0 } rn)

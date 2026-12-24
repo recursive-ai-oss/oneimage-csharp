@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Globalization;
 
 namespace OneImage.Svg.Dom;
@@ -654,8 +655,16 @@ internal struct SvgStyle
         return false;
     }
 
+    // A long list is parsed once however many copies of its element are drawn, and the copies share the result.
+    private static readonly ConditionalWeakTable<string, Length[]> LongDashArrays = new();
+
     private static Length[]? ParseDashArray(string value, Length[]? current)
     {
+        if (value.Length > 64 && LongDashArrays.TryGetValue(value, out Length[]? known))
+        {
+            return known;
+        }
+
         string v = value.Trim();
         if (v == "none")
         {
@@ -673,7 +682,18 @@ internal struct SvgStyle
             list.Add(l);
         }
 
-        return list.Count == 0 ? current : [.. list];
+        if (list.Count == 0)
+        {
+            return current;
+        }
+
+        Length[] parsed = [.. list];
+        if (value.Length > 64)
+        {
+            LongDashArrays.AddOrUpdate(value, parsed);
+        }
+
+        return parsed;
     }
 
     private static double? ParseFontSize(string value, double parentSize, double rootSize, double medium)
