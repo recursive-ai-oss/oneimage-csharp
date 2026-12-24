@@ -111,7 +111,7 @@ internal static class SceneRenderer
         switch (node)
         {
             case RPath p:
-                DrawPath(canvas, p, dev);
+                DrawPath(canvas, p, dev, cancel);
                 break;
             case RImage image:
                 ImageRenderer.Draw(canvas, image, dev, depth, limits, cancel);
@@ -221,7 +221,7 @@ internal static class SceneRenderer
     private static bool IsFinite(Matrix3x2 m) =>
         float.IsFinite(m.M11) && float.IsFinite(m.M12) && float.IsFinite(m.M21) && float.IsFinite(m.M22) && float.IsFinite(m.M31) && float.IsFinite(m.M32);
 
-    private static void DrawPath(Canvas canvas, RPath p, Affine dev)
+    private static void DrawPath(Canvas canvas, RPath p, Affine dev, CancellationToken cancel)
     {
         Affine full = dev.Multiply(p.Ctm);
         if (!full.IsFinite)
@@ -240,13 +240,13 @@ internal static class SceneRenderer
         IntersectionRule rule = p.EvenOdd ? IntersectionRule.EvenOdd : IntersectionRule.NonZero;
         if (p.StrokeFirst)
         {
-            Stroke(canvas, p, dev, m, full, clip);
-            Fill(canvas, p, dev, m, rule, clip);
+            Stroke(canvas, p, dev, m, full, clip, cancel);
+            Fill(canvas, p, dev, m, rule, clip, cancel);
         }
         else
         {
-            Fill(canvas, p, dev, m, rule, clip);
-            Stroke(canvas, p, dev, m, full, clip);
+            Fill(canvas, p, dev, m, rule, clip, cancel);
+            Stroke(canvas, p, dev, m, full, clip, cancel);
         }
     }
 
@@ -277,7 +277,7 @@ internal static class SceneRenderer
         return device;
     }
 
-    private static void Fill(Canvas canvas, RPath p, Affine dev, Matrix3x2 m, IntersectionRule rule, Path? clip)
+    private static void Fill(Canvas canvas, RPath p, Affine dev, Matrix3x2 m, IntersectionRule rule, Path? clip, CancellationToken cancel)
     {
         if (!p.HasFill)
         {
@@ -287,15 +287,15 @@ internal static class SceneRenderer
         Interlocked.Increment(ref _pathsDrawn);
         if (p.FillPaint is null)
         {
-            canvas.Fill(p.FillBrush, p.Geometry, p.Antialias, rule, p.FillOpacity, transform: m, clip: clip);
+            canvas.FillCancellable(p.FillBrush, p.Geometry, p.Antialias, rule, p.FillOpacity, m, clip, cancel);
         }
         else if (p.FillPaint.CreateBrush(dev) is { } brush)
         {
-            canvas.Fill(brush, p.Geometry, p.Antialias, rule, p.FillOpacity, transform: m, clip: clip);
+            canvas.FillCancellable(brush, p.Geometry, p.Antialias, rule, p.FillOpacity, m, clip, cancel);
         }
     }
 
-    private static void Stroke(Canvas canvas, RPath p, Affine dev, Matrix3x2 m, Affine full, Path? clip)
+    private static void Stroke(Canvas canvas, RPath p, Affine dev, Matrix3x2 m, Affine full, Path? clip, CancellationToken cancel)
     {
         if (!p.HasStroke)
         {
@@ -306,14 +306,16 @@ internal static class SceneRenderer
 
         // Flatten curves finely enough for the pixel grid: 0.1 px, expressed in the geometry's own units.
         float tolerance = (float)Math.Clamp(Path.DefaultTolerance / Math.Max(full.MaxScale, 1e-6), 1e-6, 1e6);
-        Path outline = p.StrokeOutline(tolerance);
-        if (p.StrokePaint is null)
+        Brush? brush = p.StrokePaint is null ? p.StrokeBrush : p.StrokePaint.CreateBrush(dev);
+        if (brush is null)
         {
-            canvas.Fill(p.StrokeBrush, outline, p.Antialias, IntersectionRule.NonZero, p.StrokeOpacity, transform: m, clip: clip);
+            return;
         }
-        else if (p.StrokePaint.CreateBrush(dev) is { } brush)
+
+        // A long stroke is rasterized in bands and its outline never held; a short one keeps its outline for the next tile.
+        if (!canvas.TryStrokeLong(brush, p.StrokeGeometry ?? p.Geometry, p.StrokeWidth, p.Join, p.Cap, p.MiterLimit, p.Dash, p.DashOffset, tolerance, p.Antialias, p.StrokeOpacity, m, clip, cancel))
         {
-            canvas.Fill(brush, outline, p.Antialias, IntersectionRule.NonZero, p.StrokeOpacity, transform: m, clip: clip);
+            canvas.FillCancellable(brush, p.StrokeOutline(tolerance), p.Antialias, IntersectionRule.NonZero, p.StrokeOpacity, m, clip, cancel);
         }
     }
 }

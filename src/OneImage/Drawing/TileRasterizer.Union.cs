@@ -132,6 +132,7 @@ internal static partial class TileRasterizer
             for (int k = 0; k < SubScanlines; k++)
             {
                 // Sample height in the path's relative rows: a whole row number plus the sub-scanline's offset.
+                s.Cancel.ThrowIfCancellationRequested();
                 double y = (r - ky) + ((k + 0.5) * (1.0 / SubScanlines));
                 touched |= SubScanline(edges, row, kx, tw, y, cov, s);
             }

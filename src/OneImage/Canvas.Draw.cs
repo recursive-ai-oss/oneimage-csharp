@@ -99,23 +99,23 @@ public sealed partial class Canvas
 
     private SrcOverArithmetic _srcOverArithmetic;
 
-    private void FillCore(Brush brush, Path path, FillSettings s)
+    private void FillCore(Brush brush, Path path, FillSettings s, CancellationToken cancel = default)
     {
         if (_srcOverArithmetic != SrcOverArithmetic.Rounded)
         {
             s = s with { Arithmetic = _srcOverArithmetic };
         }
 
-        Raster raster = Raster.BuildScoped(path, s.Transform, Width, Height, s.Tolerance);
-        Raster? clip = s.Clip == null ? null : Raster.BuildScoped(s.Clip, Matrix3x2.Identity, Width, Height, s.Tolerance);
-        FillRasterized(brush, path, s, raster, clip);
+        Raster raster = Raster.BuildScoped(path, s.Transform, Width, Height, s.Tolerance, cancel);
+        Raster? clip = s.Clip == null ? null : Raster.BuildScoped(s.Clip, Matrix3x2.Identity, Width, Height, s.Tolerance, cancel);
+        FillRasterized(brush, path, s, raster, clip, cancel);
 
         // Both rasters were only read by the fill above, which has finished, so their buffers can serve the next fill on this thread.
         raster.Recycle();
         clip?.Recycle();
     }
 
-    private void FillRasterized(Brush brush, Path path, FillSettings s, Raster raster, Raster? clip)
+    private void FillRasterized(Brush brush, Path path, FillSettings s, Raster raster, Raster? clip, CancellationToken cancel)
     {
         bool linear8 = s.Linear && FillPlan.CanBlendLinear8(Format);
         if (s.Linear && !linear8)
@@ -156,12 +156,12 @@ public sealed partial class Canvas
         {
             foreach ((int tx, int ty, Tile tile) in touched)
             {
-                PaintTile(raster, clip, plan, s, tx, ty, tile);
+                PaintTile(raster, clip, plan, s, tx, ty, tile, cancel);
             }
         }
         else
         {
-            PaintTilesInParallel(touched, degree, raster, clip, plan, s);
+            PaintTilesInParallel(touched, degree, raster, clip, plan, s, cancel);
         }
 
         touched.Clear();
@@ -172,8 +172,8 @@ public sealed partial class Canvas
     private static List<(int Tx, int Ty, Tile Tile)>? s_touched;
 
     // Kept apart so a fill that stays on one thread does not allocate the closure the parallel loop needs.
-    private void PaintTilesInParallel(List<(int Tx, int Ty, Tile Tile)> touched, int degree, Raster raster, Raster? clip, FillPlan plan, FillSettings s) =>
-        Parallel.For(0, touched.Count, new ParallelOptions { MaxDegreeOfParallelism = degree }, i => PaintTile(raster, clip, plan, s, touched[i].Tx, touched[i].Ty, touched[i].Tile));
+    private void PaintTilesInParallel(List<(int Tx, int Ty, Tile Tile)> touched, int degree, Raster raster, Raster? clip, FillPlan plan, FillSettings s, CancellationToken cancel) =>
+        Parallel.For(0, touched.Count, new ParallelOptions { MaxDegreeOfParallelism = degree, CancellationToken = cancel }, i => PaintTile(raster, clip, plan, s, touched[i].Tx, touched[i].Ty, touched[i].Tile, cancel));
 
     /// <summary>
     /// Linear light converts through the image pipeline; the tiles it produces replace the touched ones. Without an outside snapshot
@@ -255,11 +255,12 @@ public sealed partial class Canvas
         }
     }
 
-    private void PaintTile(Raster raster, Raster? clip, FillPlan plan, FillSettings s, int tx, int ty, Tile tile)
+    private void PaintTile(Raster raster, Raster? clip, FillPlan plan, FillSettings s, int tx, int ty, Tile tile, CancellationToken cancel)
     {
         int x = tx << Tile.Shift, y = ty << Tile.Shift;
         int tw = Math.Min(Tile.Size, Width - x), th = Math.Min(Tile.Size, Height - y);
         RasterScratch scratch = RasterScratch.Rent();
+        scratch.Cancel = cancel;
         try
         {
             if (TileRasterizer.Rasterize(raster, tx, ty, tw, th, scratch, s.Antialias, s.Rule)

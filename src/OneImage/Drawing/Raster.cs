@@ -49,6 +49,12 @@ internal sealed class Raster
     private double _minY = double.MaxValue;
     private double _maxY = double.MinValue;
     private bool _rightClipped;
+    // The tile rows this raster was built for: all of them, unless it is one band of a long stroke.
+    private int _firstRow;
+    private int _lastRow;
+    private CancellationToken _cancel;
+    private int _ticks;
+    private bool _pooled;
 
     private Raster(int width, int height)
     {
@@ -56,6 +62,7 @@ internal sealed class Raster
         Height = height;
         TilesX = (width + Tile.Size - 1) >> Tile.Shift;
         TilesY = (height + Tile.Size - 1) >> Tile.Shift;
+        _lastRow = TilesY - 1;
     }
 
     public int Width { get; private set; }
@@ -94,10 +101,11 @@ internal sealed class Raster
     public bool MayTouch(int tx, int ty) =>
         tx >= MinTileX && tx <= MaxTileX && ty >= MinTileY && ty <= MaxTileY && _rowStart[ty + 1] > _rowStart[ty];
 
-    public static Raster Build(Path path, Matrix3x2 matrix, int width, int height, double tolerance)
+    public static Raster Build(Path path, Matrix3x2 matrix, int width, int height, double tolerance, CancellationToken cancel = default)
     {
-        FlatPath flat = Flattener.FlattenRelative(path, matrix, tolerance, (0, 0, width, height), new FlatPath(Path.MaxFlattenedPoints));
-        Raster r = Fill(new Raster(width, height), flat);
+        var points = new FlatPath(Path.MaxFlattenedPoints) { Cancel = cancel };
+        FlatPath flat = Flattener.FlattenRelative(path, matrix, tolerance, (0, 0, width, height), points);
+        Raster r = Fill(new Raster(width, height) { _cancel = cancel }, flat);
         r.UnionCoverage = path.UnionCoverage;
         return r;
     }
@@ -107,11 +115,61 @@ internal sealed class Raster
     /// flattened points, the edges and the buckets reuse the buffers of an earlier scoped raster on this thread, so a fill of a small
     /// shape allocates nothing. The result is identical to <see cref="Build"/>.
     /// </summary>
-    public static Raster BuildScoped(Path path, Matrix3x2 matrix, int width, int height, double tolerance)
+    /// <summary>
+    /// An empty raster for tile rows <paramref name="firstRow"/> to <paramref name="lastRow"/> of an image, to be filled figure by figure
+    /// with <see cref="Add"/> and closed with <see cref="Seal"/>. Only tiles of those rows may be asked of it.
+    /// </summary>
+    public static Raster Band(int width, int height, int firstRow, int lastRow, bool unionCoverage, int edgeEstimate, CancellationToken cancel)
+    {
+        // A band can hold millions of edges and the next one as many, so its buffers come from the pool.
+        var r = new Raster(width, height) { _cancel = cancel, UnionCoverage = unionCoverage, _pooled = true };
+        r._edges = Pools<Edge>.Pool.Rent(Math.Clamp(edgeEstimate, 16, MaxEdges));
+        r._firstRow = firstRow;
+        r._lastRow = lastRow;
+        return r;
+    }
+
+    /// <summary>Adds flattened figures; all of them must be relative to the same origin.</summary>
+    public void Add(FlatPath flat) => AddFigures(this, flat);
+
+    /// <summary>Gives a band's buffers back to the pool. The raster must not be used afterwards.</summary>
+    public void Release()
+    {
+        if (_pooled)
+        {
+            _pooled = false;
+            Pools<Edge>.Pool.Return(_edges);
+            ReturnInts(_rowStart);
+            ReturnInts(_rowItems);
+            ReturnInts(_fill);
+            _edges = [];
+            _rowStart = _rowItems = _fill = [];
+            _count = 0;
+        }
+    }
+
+    private static void ReturnInts(int[] a)
+    {
+        if (a.Length > 0)
+        {
+            Pools<int>.Pool.Return(a);
+        }
+    }
+
+    private int[] Ints(int length) => _pooled ? Pools<int>.Pool.Rent(length) : new int[length];
+
+    public void Seal()
+    {
+        Bucket();
+        _cancel = default;
+    }
+
+    public static Raster BuildScoped(Path path, Matrix3x2 matrix, int width, int height, double tolerance, CancellationToken cancel = default)
     {
         FlatPath flat = s_flat ?? new FlatPath(Path.MaxFlattenedPoints);
         s_flat = null;
         flat.Reset();
+        flat.Cancel = cancel;
         try
         {
             Flattener.FlattenRelative(path, matrix, tolerance, (0, 0, width, height), flat);
@@ -132,7 +190,9 @@ internal sealed class Raster
             }
 
             r.Reset(width, height);
+            r._cancel = cancel;
             r = Fill(r, flat);
+            r._cancel = default;
             r.UnionCoverage = path.UnionCoverage;
             return r;
         }
@@ -175,6 +235,8 @@ internal sealed class Raster
         _minY = double.MaxValue;
         _maxY = double.MinValue;
         _rightClipped = false;
+        _firstRow = 0;
+        _lastRow = TilesY - 1;
         UnionCoverage = false;
         MinTileX = 0;
         MaxTileX = -1;
@@ -183,6 +245,13 @@ internal sealed class Raster
     }
 
     private static Raster Fill(Raster r, FlatPath flat)
+    {
+        AddFigures(r, flat);
+        r.Bucket();
+        return r;
+    }
+
+    private static void AddFigures(Raster r, FlatPath flat)
     {
         r.OriginX = flat.OriginX;
         r.OriginY = flat.OriginY;
@@ -206,9 +275,6 @@ internal sealed class Raster
 
             begin = end;
         }
-
-        r.Bucket();
-        return r;
     }
 
     private void AddEdge(double x0, double y0, double x1, double y1)
@@ -228,6 +294,11 @@ internal sealed class Raster
 
         double dx0 = x0 + OriginX, dx1 = x1 + OriginX;
         double xlo = Math.Min(dx0, dx1), xhi = Math.Max(dx0, dx1);
+        if ((++_ticks & 0xFFF) == 0)
+        {
+            _cancel.ThrowIfCancellationRequested();
+        }
+
         if (xlo >= w)
         {
             _rightClipped = true;
@@ -241,7 +312,17 @@ internal sealed class Raster
 
         if (_count == _edges.Length)
         {
-            Array.Resize(ref _edges, _edges.Length * 2);
+            if (_pooled)
+            {
+                Edge[] larger = Pools<Edge>.Pool.Rent(_edges.Length * 2);
+                _edges.AsSpan(0, _count).CopyTo(larger);
+                Pools<Edge>.Pool.Return(_edges);
+                _edges = larger;
+            }
+            else
+            {
+                Array.Resize(ref _edges, _edges.Length * 2);
+            }
         }
 
         if (xhi > w)
@@ -260,7 +341,8 @@ internal sealed class Raster
     {
         if (_rowStart.Length < TilesY + 1)
         {
-            _rowStart = new int[TilesY + 1];
+            _rowStart = Ints(TilesY + 1);
+            Array.Clear(_rowStart, 0, TilesY + 1);
         }
         else
         {
@@ -276,12 +358,14 @@ internal sealed class Raster
         MaxTileX = _rightClipped ? TilesX - 1 : Math.Clamp(((int)Math.Ceiling(_maxX) - 1) >> Tile.Shift, MinTileX, TilesX - 1);
         MinTileY = Math.Clamp((int)_minY >> Tile.Shift, 0, TilesY - 1);
         MaxTileY = Math.Clamp(((int)Math.Ceiling(_maxY) - 1) >> Tile.Shift, MinTileY, TilesY - 1);
+        MinTileY = Math.Max(MinTileY, _firstRow);
+        MaxTileY = Math.Min(MaxTileY, _lastRow);
 
         long total = 0;
         for (int i = 0; i < _count; i++)
         {
             RowRange(in _edges[i], out int r0, out int r1);
-            total += r1 - r0 + 1;
+            total += Math.Max(0, r1 - r0 + 1);
             for (int r = r0; r <= r1; r++)
             {
                 _rowStart[r + 1]++;
@@ -300,12 +384,13 @@ internal sealed class Raster
 
         if (_rowItems.Length < total)
         {
-            _rowItems = new int[(int)total];
+            _rowItems = Ints((int)total);
         }
 
         if (_fill.Length < TilesY)
         {
-            _fill = new int[TilesY];
+            _fill = Ints(TilesY);
+            Array.Clear(_fill, 0, TilesY);
         }
         else
         {
@@ -328,5 +413,7 @@ internal sealed class Raster
         double lo = Math.Clamp(Math.Min((double)e.Y0, e.Y1) + OriginY, 0, Height), hi = Math.Clamp(Math.Max((double)e.Y0, e.Y1) + OriginY, 0, Height);
         r0 = Math.Min((int)lo >> Tile.Shift, TilesY - 1);
         r1 = Math.Clamp(((int)Math.Ceiling(hi) - 1) >> Tile.Shift, r0, TilesY - 1);
+        r0 = Math.Max(r0, _firstRow);
+        r1 = Math.Min(r1, _lastRow);
     }
 }

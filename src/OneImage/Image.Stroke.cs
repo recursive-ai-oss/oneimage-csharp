@@ -43,8 +43,34 @@ public sealed partial class Image
         ArgumentNullException.ThrowIfNull(pen);
         ArgumentNullException.ThrowIfNull(path);
         FillSettings s = FillSettings.Check(antialias, IntersectionRule.NonZero, opacity, blend, composition, linear, transform, Format, clip, clipRule);
-        Path outline = path.GenerateOutlineFor(pen, transform, Width, Height);
-        return FillCore(pen.Brush, outline, s, new FillLabel("stroke", path, pen.Describe()));
+        var label = new FillLabel("stroke", path, pen.Describe());
+
+        // A long stroke is rasterized a band of rows at a time, one set of bands for each frame size. Linear light on other than
+        // 8-bit storage takes a whole outline.
+        if (!pen.DashPattern.IsEmpty && (!s.Linear || UsesLinear8))
+        {
+            var sources = new Dictionary<(int, int), RasterSource?>();
+            RasterSource? Banded(Node n)
+            {
+                if (!sources.TryGetValue((n.Width, n.Height), out RasterSource? source))
+                {
+                    StrokeRasters? stroke = StrokeRasters.TryPlan(path, pen.Width, pen.Join, pen.Cap, pen.MiterLimit, pen.DashPattern.Span, pen.DashOffset, PathStrokeExtensions.ToleranceFor(transform), s.Transform, n.Width, n.Height, s.Tolerance, default);
+                    source = stroke == null ? null : new RasterSource(stroke);
+                    sources.Add((n.Width, n.Height), source);
+                }
+
+                return source;
+            }
+
+            if (Banded(_frames[0].Node) != null)
+            {
+                // A frame whose own outline is small builds it whole, from the stroke's outline, like any fill.
+                Path? whole = null;
+                return FillCore(pen.Brush, path, s, label, n => Banded(n) ?? new RasterSource(whole ??= path.GenerateOutlineFor(pen, transform, Width, Height), s.Transform, n.Width, n.Height, s.Tolerance));
+            }
+        }
+
+        return FillCore(pen.Brush, path.GenerateOutlineFor(pen, transform, Width, Height), s, label);
     }
 
     /// <summary>Strokes <paramref name="path"/> with a solid pen of one color and width; see <c>Draw(Pen, Path, ...)</c>. Joins are miter (limit 4), ends are butt.</summary>

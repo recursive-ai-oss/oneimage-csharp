@@ -24,6 +24,9 @@ internal sealed class RasterScratch
     // Accum is all zero between uses; this is set while it may not be (a use that was cut short), and the next use clears it whole.
     public bool AccumUnclean;
 
+    /// <summary>Stops the rasterizing of a tile with very many edges; cleared when the scratch is returned.</summary>
+    public CancellationToken Cancel;
+
     /// <summary>The run of fills being computed together (see <c>FillNode</c>).</summary>
     public readonly List<FillNode> Layers = new(8);
 
@@ -59,6 +62,7 @@ internal sealed class RasterScratch
 
     public static void Return(RasterScratch s)
     {
+        s.Cancel = default;
         if (t_own is null)
         {
             t_own = s;
@@ -138,6 +142,7 @@ internal static partial class TileRasterizer
     public static bool ApplyClip(Raster clip, int tx, int ty, int tw, int th, RasterScratch s, bool antialias, IntersectionRule rule)
     {
         RasterScratch c = RasterScratch.Rent();
+        c.Cancel = s.Cancel;
         try
         {
             if (!Rasterize(clip, tx, ty, tw, th, c, antialias, rule))
@@ -188,8 +193,14 @@ internal static partial class TileRasterizer
         s.AccumUnclean = true;
         Array.Fill(s.RowMin, int.MaxValue, 0, th);
         Array.Fill(s.RowMax, -1, 0, th);
+        int ticks = 0;
         foreach (int index in items)
         {
+            if ((++ticks & 0x3FF) == 0)
+            {
+                s.Cancel.ThrowIfCancellationRequested();
+            }
+
             ref readonly Edge e = ref edges[index];
             if ((double)Math.Min(e.X0, e.X1) + kx >= tw)
             {
@@ -508,8 +519,14 @@ internal static partial class TileRasterizer
     private static bool Aliased(ReadOnlySpan<Edge> edges, ReadOnlySpan<int> items, double kx, double ky, int tw, int th, RasterScratch s, IntersectionRule rule)
     {
         s.CrossingCount = 0;
+        int ticks = 0;
         foreach (int index in items)
         {
+            if ((++ticks & 0x3FF) == 0)
+            {
+                s.Cancel.ThrowIfCancellationRequested();
+            }
+
             ref readonly Edge e = ref edges[index];
             double ylo = Math.Min(e.Y0, e.Y1), yhi = Math.Max(e.Y0, e.Y1);
             // Relative rows j whose center j + 0.5 lies in [ylo, yhi), as tile rows j + ky.

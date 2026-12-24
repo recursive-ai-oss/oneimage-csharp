@@ -15,6 +15,7 @@ internal sealed class FlatPath
     {
         _figureCount = 0;
         PointCount = 0;
+        Cancel = default;
         OriginX = 0;
         OriginY = 0;
         SnapToGrid = false;
@@ -24,6 +25,9 @@ internal sealed class FlatPath
     /// Points are rounded to a fixed grid of device positions as they are added (see <see cref="Flattener.FlattenRelative"/>).
     /// </summary>
     public bool SnapToGrid { get; set; }
+
+    /// <summary>Stops a long flattening.</summary>
+    public CancellationToken Cancel { get; set; }
 
     /// <summary>
     /// Integer device position of the coordinate origin of <see cref="Xy"/>. Zero for paths flattened in device space; after
@@ -63,6 +67,11 @@ internal sealed class FlatPath
         if (n >= _limit)
         {
             throw new ImageLimitException($"The path flattens to more than {_limit} points.");
+        }
+
+        if ((n & 0xFFF) == 0xFFF)
+        {
+            Cancel.ThrowIfCancellationRequested();
         }
 
         if (2 * (n + 1) > Xy.Length)
@@ -117,7 +126,7 @@ internal static class Flattener
 
     /// <summary>Like the overload without a target, appending into an empty <paramref name="flat"/> (see <see cref="FlatPath.Reset"/>).</summary>
     public static FlatPath Flatten(Path path, Matrix3x2 matrix, double tolerance, (double X0, double Y0, double X1, double Y1)? clip, FlatPath flat) =>
-        Run(path, new Xf(matrix.M11, matrix.M12, matrix.M21, matrix.M22, matrix.M31, matrix.M32, matrix.IsIdentity), tolerance, clip, flat);
+        Run(path.Verbs, path.Coords, new Xf(matrix.M11, matrix.M12, matrix.M21, matrix.M22, matrix.M31, matrix.M32, matrix.IsIdentity), tolerance, clip, flat);
 
     /// <summary>
     /// Flattens for rasterizing, with coordinates stored relative to an integer origin that moves with the path (recorded in
@@ -158,6 +167,20 @@ internal static class Flattener
         // whole-pixel move is below the precision anyway.
         bool huge = maxX - minX > 1e38 || maxY - minY > 1e38;
         double ox = minX == double.MaxValue || huge ? 0 : Math.Floor(minX), oy = minY == double.MaxValue || huge ? 0 : Math.Floor(minY);
+        return FlattenAt(path.Verbs, coords, matrix, ox, oy, tolerance, clip, flat);
+    }
+
+    /// <summary>
+    /// The second half of <see cref="FlattenRelative"/>, for a caller that knows the path's corner: (<paramref name="ox"/>,
+    /// <paramref name="oy"/>) is the floor of the smallest transformed control point, the whole-pixel part of the translation left out.
+    /// The verbs may be one part of a larger path, which then flattens to the same points as that part of the whole.
+    /// </summary>
+    public static FlatPath FlattenAt(ReadOnlySpan<byte> verbs, ReadOnlySpan<float> coords, Matrix3x2 matrix, double ox, double oy, double tolerance, (double X0, double Y0, double X1, double Y1)? clip, FlatPath flat)
+    {
+        double ipx = Math.Floor((double)matrix.M31), ipy = Math.Floor((double)matrix.M32);
+        double fx = matrix.M31 - ipx, fy = matrix.M32 - ipy;
+        double m11 = matrix.M11, m12 = matrix.M12, m21 = matrix.M21, m22 = matrix.M22;
+        bool identity = matrix.IsIdentity;
         flat.OriginX = ipx + ox;
         flat.OriginY = ipy + oy;
 
@@ -169,15 +192,13 @@ internal static class Flattener
         // 1/4096 px, about 0.03 of a level of coverage.
         flat.SnapToGrid = true;
         (double, double, double, double)? local = clip is { } k ? (k.X0 - flat.OriginX, k.Y0 - flat.OriginY, k.X1 - flat.OriginX, k.Y1 - flat.OriginY) : null;
-        return Run(path, new Xf(m11, m12, m21, m22, fx - ox, fy - oy, identity && ox == 0 && oy == 0 && fx == 0 && fy == 0), tolerance, local, flat);
+        return Run(verbs, coords, new Xf(m11, m12, m21, m22, fx - ox, fy - oy, identity && ox == 0 && oy == 0 && fx == 0 && fy == 0), tolerance, local, flat);
     }
 
     private readonly record struct Xf(double M11, double M12, double M21, double M22, double Tx, double Ty, bool Identity);
 
-    private static FlatPath Run(Path path, Xf matrix, double tolerance, (double X0, double Y0, double X1, double Y1)? clip, FlatPath flat)
+    private static FlatPath Run(ReadOnlySpan<byte> verbs, ReadOnlySpan<float> coords, Xf matrix, double tolerance, (double X0, double Y0, double X1, double Y1)? clip, FlatPath flat)
     {
-        byte[] verbs = path.Verbs;
-        float[] coords = path.Coords;
         bool identity = matrix.Identity;
         int c = 0;
         double cx = 0, cy = 0, sx = 0, sy = 0;
@@ -236,7 +257,7 @@ internal static class Flattener
         return flat;
     }
 
-    private static void Read(float[] coords, ref int c, in Xf m, bool identity, out double x, out double y)
+    private static void Read(ReadOnlySpan<float> coords, ref int c, in Xf m, bool identity, out double x, out double y)
     {
         float fx = coords[c], fy = coords[c + 1];
         c += 2;
