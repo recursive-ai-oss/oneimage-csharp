@@ -98,6 +98,7 @@ internal sealed partial class SceneBuilder
         public int Instances;
         public long ImageBytes;
         public long TextChars;
+        public long Content;
         public PathData.PathBudget? Paths;
     }
 
@@ -276,6 +277,7 @@ internal sealed partial class SceneBuilder
                 _cancel.ThrowIfCancellationRequested();
             }
 
+            Charge(child);
             Process(stack, f, child);
         }
     }
@@ -409,6 +411,18 @@ internal sealed partial class SceneBuilder
         into.Y1 = y1;
         into.ContentX1 = cx;
         into.ContentY1 = cy;
+    }
+
+    // Charges what is about to be read of an element, again for every copy; see SvgLimits.MaxInstancedContent.
+    private void Charge(SvgElement e) => Charge(e.Weight);
+
+    private void Charge(long content)
+    {
+        _budget.Content += content;
+        if (_budget.Content > _limits.MaxInstancedContent)
+        {
+            throw new ImageLimitException($"The SVG reads more than {_limits.MaxInstancedContent} characters of element content, counting every copy (check use and paint references that multiply).");
+        }
     }
 
     private void Count()
@@ -778,6 +792,7 @@ internal sealed partial class SceneBuilder
         MeasureAcc? own = Container(f, e, st, _rel, ctm, Affine.Identity);
         foreach (SvgElement child in e.Children)
         {
+            Charge(child);
             if (IsSwitchCandidate(child.Name) && Conditions(child))
             {
                 Open(stack, f, [child], st, ctm, f.Vp, f.Clip, st.Opacity < 1, maxLayers: _limits.MaxLayerDepth, own: own);

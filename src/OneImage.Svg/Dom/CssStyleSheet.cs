@@ -325,18 +325,19 @@ internal sealed class CssMatcher
         {
             if (Matches(r.Selector, e))
             {
-                // A class listed twice on an element must not apply a rule twice.
-                if (!_hits.Contains(r))
-                {
-                    _hits.Add(r);
-                }
+                // Each rule sits in one bucket and an element's classes are distinct, so no rule is collected twice.
+                _hits.Add(r);
             }
         }
     }
 
-    private void Step()
+    private void Step() => Spend(1);
+
+    /// <summary>Charges <paramref name="count"/> matching steps, failing with <see cref="ImageLimitException"/> past the limit.</summary>
+    public void Spend(long count)
     {
-        if (++_steps > _maxSteps)
+        _steps += count;
+        if (_steps > _maxSteps)
         {
             throw new ImageLimitException($"The style sheets need more than {_maxSteps} selector matching steps.");
         }
@@ -441,11 +442,14 @@ internal sealed class CssMatcher
             case CssTestKind.Id:
                 return string.Equals(e.Id, t.Value, StringComparison.Ordinal);
             case CssTestKind.Class:
-                return e.Classes is { } cl && Array.IndexOf(cl, t.Value) >= 0;
+                return e.Classes is { } cl && Array.BinarySearch(cl, t.Value, StringComparer.Ordinal) >= 0;
             case CssTestKind.AttrExists:
+                Spend((e.Source?.Attributes.Length ?? 0) / 64);
                 return e.Source?.GetAttribute(null, t.Name) is not null;
             case CssTestKind.AttrEquals or CssTestKind.AttrIncludes or CssTestKind.AttrDash or CssTestKind.AttrPrefix or CssTestKind.AttrSuffix or CssTestKind.AttrSubstring:
-                return e.Source?.GetAttribute(null, t.Name) is { } v && AttrMatches(t, v);
+                string? v = e.Source?.GetAttribute(null, t.Name);
+                Spend(((e.Source?.Attributes.Length ?? 0) + (v?.Length ?? 0)) / 64);
+                return v is not null && AttrMatches(t, v);
             case CssTestKind.FirstChild:
                 return e.Index == 0;
             case CssTestKind.LastChild:
@@ -467,6 +471,7 @@ internal sealed class CssMatcher
             case CssTestKind.Not:
                 foreach (CssCompound c in t.Args!)
                 {
+                    Step();
                     if (MatchCompound(c, e))
                     {
                         return false;
@@ -477,6 +482,7 @@ internal sealed class CssMatcher
             case CssTestKind.Is:
                 foreach (CssCompound c in t.Args!)
                 {
+                    Step();
                     if (MatchCompound(c, e))
                     {
                         return true;

@@ -356,6 +356,8 @@ internal sealed partial class SceneBuilder
             throw new ImageLimitException($"clip-path references are chained more than {_limits.MaxReferenceDepth} deep.");
         }
 
+        Charge(cp);
+
         // The same clip under the same transform (and box, when its units use one) resolves to the same region.
         bool cacheable = _activeClips.Count == 0;
         (SvgElement, Affine, Box?) key = (cp, ctm, cp.Attr("clipPathUnits") == "objectBoundingBox" ? box : null);
@@ -418,6 +420,7 @@ internal sealed partial class SceneBuilder
         var pieces = new List<Path>();
         foreach (SvgElement child in cp.Children)
         {
+            Charge(child);
             _budget.Instances += ClipChildCost - 1;
             Count();
             Path? piece = ClipChild(child, cpStyle, m, vp, depth);
@@ -631,6 +634,7 @@ internal sealed partial class SceneBuilder
             return;
         }
 
+        Charge(m);
         SvgStyle mst = DefinedStyle(m);
         bool objUnits = m.Attr("maskUnits") != "userSpaceOnUse";
         bool contentObj = m.Attr("maskContentUnits") == "objectBoundingBox";

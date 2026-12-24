@@ -309,6 +309,7 @@ internal sealed partial class SceneBuilder
 
     private ResolvedPaint? BuildGradient(SvgElement el, in SvgStyle st, Viewport vp, Affine ctm, BBoxHolder bbox)
     {
+        Charge(el);
         GradientDef g = GradientOf(el);
         if (g.Stops.Length == 0)
         {
@@ -399,6 +400,7 @@ internal sealed partial class SceneBuilder
         var seen = new HashSet<SvgElement>();
         for (SvgElement? cur = el; cur is not null && cur.Name == "pattern" && seen.Add(cur); cur = HrefTarget(cur))
         {
+            Charge(cur);
             chain.Add(cur);
         }
 

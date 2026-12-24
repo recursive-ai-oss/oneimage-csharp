@@ -73,6 +73,7 @@ internal sealed partial class SceneBuilder
         while (chain.Count > 0)
         {
             SvgElement n = chain.Pop();
+            Charge(n);
             ts = TextStyle.Compute(n, ts, StyleOf(n), _rootVp.Width);
             _textStyles[n] = ts;
         }
@@ -377,6 +378,7 @@ internal sealed partial class SceneBuilder
             }
             else if (n.Element is { } c && seen.Add(c))
             {
+                Charge(c);
                 stack.Push((c, 0));
             }
         }
@@ -432,6 +434,7 @@ internal sealed partial class SceneBuilder
             }
 
             SvgElement child = node.Element!;
+            Charge(child);
             if (child.Name is not ("tspan" or "textPath" or "a" or "tref") || (child.Attrs.Count > 0 && !Conditions(child)))
             {
                 continue;

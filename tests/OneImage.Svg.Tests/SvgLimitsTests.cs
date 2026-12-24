@@ -483,4 +483,62 @@ public class SvgLimitsTests
         string svg = File.ReadAllText(Path.Combine(SvgRenderTests.RepoRoot, "tests", "testdata", "svg", "repro-pattern-skew-90.svg"));
         Measure("repro-pattern-skew-90", () => SvgRenderTests.Pixels(svg, 200), out _);
     }
+
+    // A group of 16 use copies of a group of 16 use copies of the leaf.
+    private static string FanOut(string leaf) => Svg($"<defs>{leaf}<g id='a'>{Repeat("<use href='#leaf'/>", 16)}</g>" +
+        $"<g id='b'>{Repeat("<use href='#a'/>", 16)}</g></defs><use href='#b'/>");
+
+    private static string Repeat(string s, int n) => string.Concat(Enumerable.Repeat(s, n));
+
+    [Theory]
+    [InlineData("long transform")]
+    [InlineData("long dash array")]
+    [InlineData("skipped children")]
+    [InlineData("skipped switch children")]
+    [InlineData("skipped filter children")]
+    [InlineData("long text ancestor")]
+    public void ContentReadAgainForEveryCopyIsCounted(string kind)
+    {
+        string leaf = kind switch
+        {
+            "long transform" => $"<rect id='leaf' width='1' height='1' transform='{Repeat("translate(0)", 1000)}'/>",
+            "long dash array" => $"<line id='leaf' x2='1' stroke='red' stroke-dasharray='{Repeat("1 ", 6000)}'/>",
+            "skipped children" => $"<g id='leaf'>{Repeat("<desc/>", 800)}</g>",
+            "skipped switch children" => $"<switch id='leaf'>{Repeat("<g systemLanguage='zz'/>", 500)}</switch>",
+            "skipped filter children" => $"<filter id='f'><feFlood>{Repeat("<desc/>", 800)}</feFlood></filter><rect id='leaf' width='1' height='1' filter='url(#f)'/>",
+            _ => $"<g id='leaf' font-family='{Repeat("a,", 6000)}b'><text>x</text></g>",
+        };
+
+        // 256 copies of at least 8,000 characters each.
+        Refused("instanced content: " + kind, () => Draw(FanOut(leaf), With(new SvgLimits { MaxInstancedContent = 1 << 20 })));
+        Draw(FanOut(leaf));
+    }
+
+    [Theory]
+    [InlineData("*{REPEAT}", "fill:red;")]
+    [InlineData(":is(REPEATb){fill:red}", "a,")]
+    public void CssWorkPerElementIsCounted(string sheet, string part)
+    {
+        // 500 elements times 1,000 declarations or selector alternatives.
+        string css = sheet.Replace("REPEAT", Repeat(part, 1000), StringComparison.Ordinal);
+        string svg = Svg($"<style>{css}</style>{Repeat("<g/>", 500)}");
+        Refused("css work", () => Draw(svg, With(new SvgLimits { MaxCssMatchSteps = 100_000 })));
+        Draw(svg);
+    }
+
+    [Fact]
+    public void ALongClassListIsSearchedNotScanned()
+    {
+        // 2,000 descendant rules tried against children of an element with 20,000 classes: a few steps each, far inside the default.
+        string rules = string.Concat(Enumerable.Range(0, 2000).Select(i => $".z{i} rect{{fill:red}}"));
+        string classes = string.Concat(Enumerable.Range(0, 20000).Select(i => $"c{i} "));
+        Draw(Svg($"<style>{rules}</style><g class='{classes}'>{Repeat("<rect/>", 100)}</g>"));
+    }
+
+    [Fact]
+    public void RepeatedClassNamesStillMatch()
+    {
+        Rgba32[] pixels = SvgRenderTests.Pixels(Svg("<style>.b.a{fill:#00ff00}</style><rect class='b a b a' width='20' height='20'/>"), 20);
+        Assert.Equal(new Rgba32(0, 255, 0, 255), pixels[0]);
+    }
 }
