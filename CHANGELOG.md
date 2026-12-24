@@ -4,6 +4,58 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-25
+
+### Security
+
+Files under 1 MB could take from many seconds to minutes, or gigabytes of memory, with the default limits. If you open files you did not write, update. Some files can still be costly inside the limits; those we measured are named below.
+
+- **JPEG:** a progressive file with thousands of scans made the decoder go over the picture again for each one (70 KB: 17 seconds). The new `ImageLimits.MaxJpegScanPasses` (default 100; common files need under 10) stops such a file with `ImageLimitException`. Affected: 1.0.0 to 1.14.0.
+- **Animated PNG and WebP:** making a thumbnail or saving a resized copy kept every frame decoded (500 frames in 33 KB: 2.7 GB). Frames are now let go in proportion to the size of the file, and decoded again when needed; that file still takes up to 1.1 GB. Affected: 1.14.0 and earlier.
+- **ICO:** icons that share one PNG with a large color profile read that profile again for each entry, even in `Image.Identify` (31 KB: 16 seconds and over 6 GB; now 0.06 seconds and 38 MB). Affected: 1.0.0 to 1.14.0.
+- **`RecursiveAI.OneImage.Svg`:** long attributes, hidden child elements and large style sheets were read again for every copy that `use` makes or every element they apply to; shapes could be painted over one another without end (under 1 KB: minutes); and embedded pictures were all kept decoded (96 pictures in under 3 MB: now refused; 16 large ones still take 9 seconds and 1.2 GB). New limits: `SvgLimits.MaxInstancedContent` (default 2^28), `SvgLimits.MaxPaintPasses` (1,000 times the picture, never less than 2^29 pixels) and `SvgLimits.MaxTotalImagePixels` (2^28). `SvgLimits.MaxCssMatchSteps` now counts applied declarations as well. Drawing just inside the paint limit can still take 40 seconds. Not fixed: SVG filters over large areas (7.5 KB) can still take over 45 seconds and 5 GB. Affected: 1.3.0 to 1.14.0.
+- **`RecursiveAI.OneImage.Pdf`:** JPEG 2000 and JBIG2 pictures of under 1 KB to 1 MB could take from seconds to hours. Affected: 1.6.0 to 1.14.0.
+- **`RecursiveAI.OneImage.Pdf`, pages:** a page under 50 KB could paint the same area, rebuild large patterns or make layers without end (over 60 seconds, up to 2.7 GB). The new `PdfRenderLimits.MaxPaintPasses` refuses such a page, in the measured cases within about 2 seconds and 0.5 GB. Not fixed: a stroked zigzag of 60,000 segments (122 KB) or 4,000 nested clips (20 KB) still take over 60 seconds, and 4,000 overlapping strokes in one path (578 bytes) 10 to 24 seconds. Affected: 1.6.0 to 1.14.0.
+- **`RecursiveAI.OneImage.Pdf`, reading files:** OnePDF 1.29.0 limits the memory that reading takes. With the default limits a hostile file can still take about 1.5 GB (up to 4 MiB) or 4.5 GB (16 MiB or more), by OnePDF's measurements. For files from strangers, set a lower `MaxValues` in `PdfRenderOptions.DocumentLimits`.
+- **TIFF:** strips, tiles and directories that pointed at the same bytes were decoded or read each time (under 1 MB: over 60 seconds, now refused or done in 0.1 seconds), and a huge tile behind a 1x1 image took 1 GB. A file of many pages or tiny tiles that stays inside the limits can still take about 7 seconds and 550 MB. Affected: 1.0.0 to 1.14.0.
+- **EXIF:** many text tags pointing at one long value were decoded once each (1 MB, `Image.Identify`: 12 seconds; now 0.08 seconds). Affected: 1.0.0 to 1.14.0.
+- **`RecursiveAI.OneImage.Psd`:** a few KB of vector masks, each as large as the canvas, took over 60 seconds and 4 GB; such a file is now refused, but only after up to 16 seconds and 1 GB. ZIP-compressed layers that unpack to far more than their file, and layers painted over one another, are now limited. Not fixed: 1,000 adjustment layers on an 8000x8000 canvas (58 KB) are inside the limit and take over 60 seconds. Affected: 1.4.0 to 1.14.0.
+- **`RecursiveAI.OneImage.Metafile`:** repeated clips, fills and long text could take over 60 seconds from 24 KB to 815 KB; such files are now refused in under 0.2 seconds. Not fixed: four run-length bitmaps in 4.7 KB still take 2.1 GB, and a file inside the paint limit can still take many seconds. Affected: 1.11.0 to 1.14.0.
+- **`RecursiveAI.OneImage.Text`, font files:** a WOFF2 collection of 182 KB ran out of memory at 6 GB (now 0.45 seconds and 395 MB), TrueType hinting could run for 17 seconds (now 0.2), and overlapping WOFF 1.0 tables were unpacked again and again (now refused). Painting of color glyphs is now bounded; a small font can still take several seconds there, and past the bound color glyphs are drawn as plain outlines. Not fixed: long text of very large composite glyphs (an 802 KB font) still takes 1.7 GB before it is refused. Affected: 1.2.0 to 1.14.0.
+- **Fonts, through OneFont:** OneFont 1.10.1 also fixes small hostile fonts (1 MB or less) that could take minutes or gigabytes while loading, shaping or measuring. This reaches fonts loaded through `RecursiveAI.OneImage.Text`, and so SVG text. Affected: 1.10.0 to 1.14.0 running a OneFont older than 1.10.1 (earlier versions read fonts with their own code, which was not checked for these faults).
+- **Drawing:** a long dashed stroke used gigabytes of memory (4,000 segments: 2.2 GB, now 122 MB, though it still takes about 10 seconds), and a cancellation was noticed only after the whole path. A stroke of 1,000 segments that cross each other went from about 2 GB to 61 MB. An outline that crosses itself more than 65,536 times can now get slightly different edge pixels. A solid stroke of 4,000 segments still takes about 16 seconds of processor time. Measured on 1.11.6 to 1.14.0.
+
+### Added
+
+- **AVIF sizes and properties.** `Image.Identify` and `Image.TryIdentify` now recognize AVIF files and report the size as displayed, the pixel format, the ICC profile, and the frames, delays and loop count of sequences. The first part of a file is enough, as long as its description is complete. AVIF pictures can't be decoded: `Image.Load` still throws `ImageFormatException` and `Image.TryLoad` still returns `false`. See [docs/avif.md](docs/avif.md).
+- **Limits against costly files**, each raising `ImageLimitException`. Raise them if a file of yours is refused.
+  - `ImageLimits.MaxJpegScanPasses`: 100.
+  - `SvgLimits.MaxInstancedContent`: 2^28 characters of element content; `SvgLimits.MaxTotalImagePixels`: 2^28 pixels of embedded pictures.
+  - `PsdLimits.MaxLayerExpansionRatio`: 100 times the file, for ZIP-compressed layers over 1 GiB.
+  - `SvgLimits`, `PsdLimits`, `MetafileLimits` and `PdfRenderLimits` `.MaxPaintPasses`: 1,000 times the picture, never less than 2^29 pixels.
+
+### Fixed
+
+- **`RecursiveAI.OneImage.Pdf`: some fax-compressed images in PDFs were drawn wrongly**, with rows missing, moved or black, and no warning (in 1.14.0, `PdfRenderOptions.OmittedContent` could report it). All versions from 1.6.0 to 1.14.0 are affected. The fault was in OnePDF, so the package now needs OnePDF 1.29.0 or later. It concerns `CCITTFaxDecode` images in Group 3 (`/K` 0 or more):
+  - with `/K 0` and fill bits before the end-of-line codes, unless the file also set `/EndOfLine true`;
+  - with `/EncodedByteAlign true` and no end-of-line codes, where rows start with very long white runs (1,792 pixels or more).
+- **Reading a rotated photo piece by piece could decode it once more than needed.** This affects JPEG and PNG images of about 16 to 128 MiB decoded, with EXIF orientation 3 to 8, when several regions are read from the same `Image` (`CopyPixelsTo` with a rectangle). The pixels were right. With few threads, the second such read can now hold the decoded image in memory, as other reads of rotated photos already did. All versions from 1.8.0 to 1.14.0 are affected.
+
+### Changed
+
+- **`RecursiveAI.OneImage.Pdf` needs OnePDF 1.29.0 or later** (before: 1.18.0). Some pages look different:
+  - Default color spaces (`/DefaultGray`, `/DefaultRGB`) are honored.
+  - The mark of a check box is drawn when the file gives only its character code.
+  - A page whose object is so damaged that nothing of it can be drawn is no longer returned as an empty page. A file with no other page then fails to load with `ImageFormatException`.
+  - A page with more than 2^19 glyphs or 2^21 drawing calls is drawn only up to that point, without an exception.
+- **`RecursiveAI.OneImage.Text` needs OneFont 1.10.1 or later** (before: 1.6.0). Some text is drawn differently:
+  - A variation selector no longer keeps a ligature from forming (for example `fi`, or a keycap emoji).
+  - In fonts that don't classify their glyphs, combining marks no longer take up width, so missing marks leave no extra boxes or gaps.
+  - `dist` adjustments now apply to Arabic, Thai and other horizontal text (narrower Urdu spaces in Nastaliq fonts), and `ja` and `ko` select the font's Japanese and Korean forms.
+  - Emoji sequences that a font builds with a leading joiner are no longer dropped.
+- **`RecursiveAI.OneImage.Metafile`:** large bitmaps drawn scaled can differ from 1.14.0 where a sample falls exactly between two source pixels, and by one level with smooth scaling.
+- **Update if you verify PDF signatures.** OnePDF 1.4.0 to 1.28.3 can report a changed PDF as validly signed ([security advisory](https://github.com/recursive-ai-oss/onepdf-csharp/security/advisories/GHSA-4xxm-mr33-5crv)). OneImage itself doesn't verify signatures, but an application that does so with the OnePDF version this package brings in was affected. OnePDF 1.29.0 has the fix.
+
 ## [1.14.0] - 2026-12-23
 
 ### Added
@@ -413,7 +465,8 @@ First release, published on NuGet as `RecursiveAI.OneImage` (namespace `OneImage
 - Depends only on the .NET base class library; NativeAOT- and trim-compatible.
 - Documentation: a guide, a migration guide from ImageSharp and System.Drawing, a comparison with other libraries, and a [performance page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.0.0/docs/performance.md) with the benchmark method and every loss.
 
-[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.14.0...HEAD
+[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.15.0...HEAD
+[1.15.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.11.8...v1.12.0

@@ -6,7 +6,7 @@ PDF page rendering for [OneImage](https://github.com/recursive-ai-oss/oneimage-c
 dotnet add package RecursiveAI.OneImage.Pdf
 ```
 
-This installs `RecursiveAI.OneImage` and OnePDF (`RecursiveAI.OnePdf` and `RecursiveAI.OnePdf.Fonts`, 1.28.3 or later). The package depends on the exact core version it was built with.
+This installs `RecursiveAI.OneImage` and OnePDF (`RecursiveAI.OnePdf` and `RecursiveAI.OnePdf.Fonts`, 1.29.0 or later). The package depends on the exact core version it was built with.
 
 ```csharp
 using OneImage;
@@ -32,6 +32,6 @@ Known limitations:
 - Check boxes, radio buttons and push buttons under `/NeedAppearances true` keep their stored appearance.
 - Overprint is ignored, and blend modes inside a knockout group are not applied.
 
-See the [PDF page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.14.0/docs/pdf.md) for the options, limits, the render-gate method and verdicts (PDFium, MuPDF and pdf.js are used as a signal against ISO 32000-2), and the full list of approximations.
+See the [PDF page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.15.0/docs/pdf.md) for the options, limits, the render-gate method and verdicts (PDFium, MuPDF and pdf.js are used as a signal against ISO 32000-2), and the full list of approximations.
 
 Licensed under MIT or Apache-2.0.
