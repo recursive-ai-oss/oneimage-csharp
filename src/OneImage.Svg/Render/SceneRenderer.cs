@@ -304,8 +304,9 @@ internal static class SceneRenderer
             return;
         }
 
-        // A long stroke is rasterized in bands and its outline never held; a short one keeps its outline for the next tile.
-        if (!canvas.TryStrokeLong(brush, p.StrokeGeometry ?? p.Geometry, p.StrokeWidth, p.Join, p.Cap, p.MiterLimit, p.Dash, p.DashOffset, tolerance, p.Antialias, p.StrokeOpacity, m, clip, cancel))
+        // A long dashed stroke is rasterized in bands and its outline never held. Any other keeps its outline for the next tiles,
+        // which costs less than building a long solid stroke again for each of them.
+        if (p.Dash is not { Length: > 0 } || !canvas.TryStrokeLong(brush, p.StrokeGeometry ?? p.Geometry, p.StrokeWidth, p.Join, p.Cap, p.MiterLimit, p.Dash, p.DashOffset, tolerance, p.Antialias, p.StrokeOpacity, m, clip, cancel))
         {
             canvas.FillCancellable(brush, p.StrokeOutline(tolerance), p.Antialias, IntersectionRule.NonZero, p.StrokeOpacity, m, clip, cancel);
         }
