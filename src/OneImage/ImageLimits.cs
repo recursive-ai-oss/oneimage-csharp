@@ -29,6 +29,7 @@ public sealed class ImageLimits
         MaxTotalPixels = long.MaxValue,
         MaxMetadataBytes = long.MaxValue,
         MaxExpansionRatio = double.PositiveInfinity,
+        MaxJpegScanPasses = int.MaxValue,
     };
 
     // 2^26 pixels is an 8192 x 8192 frame: 256 MiB as Rgba8, and a decoded frame plus its output copy still fit a 32-bit WebAssembly heap.
@@ -56,6 +57,15 @@ public sealed class ImageLimits
     /// Decoders enforce it as they inflate; the default is just above deflate's theoretical maximum of 1032:1.
     /// </summary>
     public double MaxExpansionRatio { get; init; } = 1100;
+
+    /// <summary>
+    /// Gets the maximum number of times the scans of one JPEG may cover the image (default 1000). The decoder counts the
+    /// 8x8 blocks each scan walks, however few bytes it has, and throws <see cref="ImageLimitException"/> before decoding
+    /// the scan that brings the total above this many times the blocks of the image (images small enough that the total
+    /// stays within 2^22 blocks are never refused). Baseline files count 1 and common progressive files under 10; a
+    /// progression that follows the standard cannot exceed 896.
+    /// </summary>
+    public int MaxJpegScanPasses { get; init; } = 1000;
 
     /// <summary>Checks the size of one frame against the limits. Call it as soon as a header is parsed, before allocating.</summary>
     /// <param name="width">Frame width.</param>

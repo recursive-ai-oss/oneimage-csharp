@@ -46,6 +46,9 @@ internal sealed class JpegFrame
     public int Vmax;
     public int McusX;
     public int McusY;
+
+    // Blocks covered by all scans so far, against JpegParser.ChargeScan's bound.
+    public long ScanBlocks;
 }
 
 /// <summary>Everything the header walk learned.</summary>
@@ -135,6 +138,31 @@ internal static class JpegParser
             }
 
             ParseSegment(reader, m, h, tables, limits, meta);
+        }
+    }
+
+    // A scan visits every block it covers, however few bytes it has: an end-of-band run or the arithmetic decoder's zero padding
+    // walks a whole plane from a handful of bytes. Small frames may have any script, as this many blocks cost little to visit.
+    private const long FreeScanBlocks = 1 << 22;
+
+    /// <summary>Adds a scan's blocks to the frame's total and refuses a file whose scans repeat the work of decoding it too often.</summary>
+    public static void ChargeScan(JpegFrame f, JpegScan scan, ImageLimits limits)
+    {
+        long frame = 0;
+        foreach (JpegComponent c in f.Components)
+        {
+            frame += (long)c.BlocksPerLine * c.BlockRows;
+        }
+
+        bool interleaved = scan.Components.Length > 1;
+        foreach (JpegComponent c in scan.Components)
+        {
+            f.ScanBlocks += interleaved ? (long)c.BlocksPerLine * c.BlockRows : (long)c.WidthInBlocks * c.HeightInBlocks;
+        }
+
+        if (f.ScanBlocks > Math.Max(FreeScanBlocks, limits.MaxJpegScanPasses * frame))
+        {
+            throw new ImageLimitException($"JPEG scans cover the image more than {limits.MaxJpegScanPasses} times.");
         }
     }
 

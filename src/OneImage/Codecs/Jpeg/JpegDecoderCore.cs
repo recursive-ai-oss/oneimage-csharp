@@ -38,6 +38,7 @@ internal static class JpegDecoderCore
         using var pipe = new JpegPipeline<T>(f, plan, request.ScaleDenominator, request.Region, sink);
         bool[] dcOnly = pipe.DcOnlyComponents();
         JpegScan scan = JpegParser.ParseSos(reader, f);
+        JpegParser.ChargeScan(f, scan, limits);
 
         // A sequential image with a single scan over all components streams MCU row by MCU row; everything else
         // (progressive, or components split over several scans) needs all coefficients before the first pixel row.
@@ -165,6 +166,7 @@ internal static class JpegDecoderCore
             if (m == JpegConstants.Sos)
             {
                 scan = JpegParser.ParseSos(reader, f);
+                JpegParser.ChargeScan(f, scan, limits);
                 return true;
             }
 
