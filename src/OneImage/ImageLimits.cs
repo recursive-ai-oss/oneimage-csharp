@@ -59,13 +59,14 @@ public sealed class ImageLimits
     public double MaxExpansionRatio { get; init; } = 1100;
 
     /// <summary>
-    /// Gets the maximum number of times the scans of one JPEG may cover the image (default 1000). The decoder counts the
+    /// Gets the maximum number of times the scans of one JPEG may cover the image (default 100). The decoder counts the
     /// 8x8 blocks each scan walks, however few bytes it has, and throws <see cref="ImageLimitException"/> before decoding
     /// the scan that brings the total above this many times the blocks of the image (images small enough that the total
-    /// stays within 2^22 blocks are never refused). Baseline files count 1 and common progressive files under 10; a
-    /// progression that follows the standard cannot exceed 896.
+    /// stays within 2^22 blocks are never refused). Baseline files count 1 and common progressive files under 10. A valid
+    /// file with an extreme scan script (up to 896 under the standard) can exceed the default when the image is large;
+    /// raising this property decodes it.
     /// </summary>
-    public int MaxJpegScanPasses { get; init; } = 1000;
+    public int MaxJpegScanPasses { get; init; } = 100;
 
     /// <summary>Checks the size of one frame against the limits. Call it as soon as a header is parsed, before allocating.</summary>
     /// <param name="width">Frame width.</param>

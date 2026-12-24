@@ -42,21 +42,20 @@ public sealed class JpegScanBoundTests
         Assert.Throws<ImageLimitException>(() => Decode(RepeatedScans(2048, 101), Passes(100)));
 
     [Fact]
-    public void TheDefaultIsOneThousandPasses()
+    public void TheDefaultIsOneHundredPasses()
     {
-        Assert.Equal(1000, ImageLimits.Default.MaxJpegScanPasses);
-        Assert.Throws<ImageLimitException>(() => Decode(RepeatedScans(1024, 1001)));
+        Assert.Equal(100, ImageLimits.Default.MaxJpegScanPasses);
+        Assert.Equal(2048 * 2048, Decode(RepeatedScans(2048, 100)));
+        Assert.Throws<ImageLimitException>(() => Decode(RepeatedScans(2048, 101)));
+        Assert.Equal(2048 * 2048, Decode(RepeatedScans(2048, 101), Passes(101)));
     }
-
-    [Fact]
-    public void TheBoundCanBeRaised() => Assert.Equal(2048 * 2048, Decode(RepeatedScans(2048, 101), Passes(101)));
 
     [Fact]
     public void SmallImagesMayHaveManyScans() => Assert.Equal(64 * 64, Decode(RepeatedScans(64, 2000), Passes(1)));
 
     [Fact]
     public void UnrestrictedLimitsLiftTheBound() =>
-        Assert.Equal(1024 * 1024, Decode(RepeatedScans(1024, 1001), new LoadOptions { Limits = ImageLimits.Unrestricted }));
+        Assert.Equal(2048 * 2048, Decode(RepeatedScans(2048, 101), new LoadOptions { Limits = ImageLimits.Unrestricted }));
 
     // Files written by libjpeg with its own scan scripts, against a baseline transcoding of the same coefficients:
     // one coefficient per scan with successive approximation (the most scans a sensible script can have), and flat
