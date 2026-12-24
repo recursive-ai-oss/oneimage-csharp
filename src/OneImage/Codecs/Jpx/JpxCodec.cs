@@ -151,6 +151,7 @@ internal static class JpxCodec
             ? long.MaxValue
             : (1L << 27) + (2048L * file.Codestream.Length);
         bool damaged = cs.Truncated;
+        long[] steps = [0];
         var wanted = new List<int>();
         for (int t = 0; t < siz.TileCount; t++)
         {
@@ -199,7 +200,7 @@ internal static class JpxCodec
 
                     try
                     {
-                        if (JpxTileDecoder.Decode(cs, wanted[i], serial, d, planes, ref budget[0], cancellationToken))
+                        if (JpxTileDecoder.Decode(cs, wanted[i], serial, d, planes, ref budget[0], steps, cancellationToken))
                         {
                             Volatile.Write(ref anyDamaged, 1);
                         }
@@ -228,7 +229,7 @@ internal static class JpxCodec
             foreach (int t in wanted)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                damaged |= JpxTileDecoder.Decode(cs, t, options, d, planes, ref tier1Budget, cancellationToken);
+                damaged |= JpxTileDecoder.Decode(cs, t, options, d, planes, ref tier1Budget, steps, cancellationToken);
             }
         }
 

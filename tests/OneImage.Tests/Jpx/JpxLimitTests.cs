@@ -173,6 +173,51 @@ public class JpxLimitTests
         Assert.ThrowsAny<OperationCanceledException>(() => JpxCodec.Decode(JpxTestStreams.Gen("tiles-pcrl.j2k"), null, cts.Token));
     }
 
+    [Fact]
+    public void ResolutionsWithoutPrecinctsAreNotWalked()
+    {
+        // One sample in one component; 254 others with 32 levels, no sample and so no precinct; 65,535 layers; the most
+        // progression order changes allowed, each over all of those. Walking them would be 5e11 visits.
+        var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        JpxImage image = JpxCodec.Decode(EmptyWalk(changes: 1024), null, cancel.Token);
+        Assert.Equal((1, 1), (image.Width, image.Height));
+    }
+
+    private static byte[] EmptyWalk(int changes)
+    {
+        const int Components = 255;
+        var s = new List<byte> { 0xFF, 0x4F };
+        void Segment(int marker, List<byte> body) => s.AddRange([0xFF, (byte)marker, (byte)((body.Count + 2) >> 8), (byte)(body.Count + 2), .. body]);
+        static IEnumerable<byte> Int(uint v) => [(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v];
+
+        // The image spans x = 1..2: sampled every 255th column, a component has no sample there.
+        var siz = new List<byte> { 0, 0 };
+        foreach (uint v in (uint[])[2, 1, 1, 0, 1, 1, 1, 0])
+        {
+            siz.AddRange(Int(v));
+        }
+
+        siz.AddRange([0, Components, 7, 1, 1]);
+        for (int c = 1; c < Components; c++)
+        {
+            siz.AddRange([7, 255, 255]);
+        }
+
+        Segment(0x51, siz);
+        Segment(0x52, [0, 0, 0xFF, 0xFF, 0, 32, 4, 4, 0, 1]);
+        Segment(0x53, [0, 0, 0, 4, 4, 0, 1]);
+        Segment(0x5C, [.. Enumerable.Repeat((byte)0x40, 98)]);
+        var poc = new List<byte>();
+        for (int i = 0; i < changes; i++)
+        {
+            poc.AddRange([1, 0, 0xFF, 0xFF, 33, 255, 0]);
+        }
+
+        Segment(0x5F, poc);
+        s.AddRange([0xFF, 0x90, 0, 10, 0, 0, 0, 0, 0, 15, 0, 1, 0xFF, 0x93, 0, 0xFF, 0xD9]);
+        return [.. s];
+    }
+
     private static void Attempt(byte[] data, JpxDecodeOptions options)
     {
         try

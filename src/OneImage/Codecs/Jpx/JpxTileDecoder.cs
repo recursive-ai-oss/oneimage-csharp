@@ -41,8 +41,9 @@ internal static class JpxTileDecoder
     /// <param name="reduction">Resolution levels to drop.</param>
     /// <param name="planes">One plane per component; tile samples outside a plane's rectangle are dropped.</param>
     /// <param name="tier1Budget">Remaining coding-pass work allowance, in sample visits; reduced by this tile.</param>
+    /// <param name="steps">Position visits of the progression orders so far in this decode; increased by this tile.</param>
     /// <param name="ct">Cancellation.</param>
-    public static bool Decode(JpxCodestream cs, int tile, JpxDecodeOptions options, int reduction, JpxPlane[] planes, ref long tier1Budget, CancellationToken ct)
+    public static bool Decode(JpxCodestream cs, int tile, JpxDecodeOptions options, int reduction, JpxPlane[] planes, ref long tier1Budget, long[] steps, CancellationToken ct)
     {
         JpxSiz siz = cs.Siz;
         JpxTileEntry? entry = cs.Tiles[tile];
@@ -101,7 +102,7 @@ internal static class JpxTileDecoder
             headers = Join(cs, entry, true);
         }
 
-        var reader = new JpxPacketReader(comps, siz, data, headers, packed, codSource.Layers, (int)tx0, (int)ty0, (int)tx1, (int)ty1, tagNodes, ct);
+        var reader = new JpxPacketReader(comps, siz, data, headers, packed, codSource.Layers, (int)tx0, (int)ty0, (int)tx1, (int)ty1, tagNodes, steps, ct);
         reader.ReadAll(codSource.Order, set.Poc.Count > 0 ? set.Poc : main.Poc);
         bool damaged = reader.Damaged || cs.Truncated;
         if (damaged && options.Strict)
