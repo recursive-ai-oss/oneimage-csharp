@@ -20,6 +20,55 @@ internal sealed class DecodeSession
     public ImageInfo Info { get; }
 
     public ImageLimits Limits { get; }
+
+    // What the frames of a multi-frame file hold after they are read (decoded tiles, or the row window and decoder thread of a
+    // large frame), oldest first. A file of a few KB can declare hundreds of full canvases, so only the newest stay (two at
+    // least, for encoders that compare a frame with the one before it); a frame that was let go is decoded again if read again.
+    private const long MaxRetainedFrameBytes = 128L << 20;
+    private readonly List<(DecodeSourceNode Node, long Bytes)> _kept = [];
+    private long _keptBytes;
+
+    public void Keep(DecodeSourceNode node, long bytes)
+    {
+        if (Info.Frames.Count < 2)
+        {
+            return;
+        }
+
+        List<DecodeSourceNode>? dropped = null;
+        lock (_kept)
+        {
+            Forget(node);
+            _kept.Add((node, bytes));
+            _keptBytes += bytes;
+            while (_keptBytes > MaxRetainedFrameBytes && _kept.Count > 2)
+            {
+                (dropped ??= []).Add(_kept[0].Node);
+                _keptBytes -= _kept[0].Bytes;
+                _kept.RemoveAt(0);
+            }
+        }
+
+        // Outside the lock: releasing takes the node's own lock.
+        foreach (DecodeSourceNode old in dropped ?? [])
+        {
+            old.PlanesIfCreated?.Release();
+            old.ReleaseDecoded();
+        }
+    }
+
+    public void Forget(DecodeSourceNode node)
+    {
+        lock (_kept)
+        {
+            int i = _kept.FindIndex(k => ReferenceEquals(k.Node, node));
+            if (i >= 0)
+            {
+                _keptBytes -= _kept[i].Bytes;
+                _kept.RemoveAt(i);
+            }
+        }
+    }
 }
 
 /// <summary>Marks a random-access decoder whose tiles cost about as much to produce again as to fetch from the tile cache, so they are not cached.</summary>
@@ -130,6 +179,8 @@ internal sealed class DecodeSourceNode : Node
 
     /// <summary>Gets a value indicating whether this node decodes through a sliding window (a sequential decoder and a frame of at least <see cref="StreamingMinBytes"/>).</summary>
     public bool IsStreamingDecode => _streaming;
+
+    public long FrameBytes => (long)Width * Height * Format.BytesPerPixel;
 
     /// <summary>Gets a value indicating whether a pass that keeps every decoded row is running.</summary>
     public bool Retaining => Volatile.Read(ref _stream)?.Session.Retaining == true;
@@ -335,6 +386,7 @@ internal sealed class DecodeSourceNode : Node
     protected override void ReleaseMaterialized()
     {
         ReleaseShared();
+        _session.Forget(this);
         TileGrid? grid;
         lock (_gate)
         {
@@ -445,11 +497,26 @@ internal sealed class DecodeSourceNode : Node
 
         lock (_gate)
         {
+            h = _stream;
+            if (h != null)
+            {
+                return h;
+            }
+
             // Null once the frame has been materialized: the caller then reads the grid.
             // A reader that retains gets a retaining pass once it has missed (a read that goes back up: a rotated image, a second look
             // at the top). A reader that only moves down never misses, so it never pays for the rows it leaves behind.
-            return _grid != null ? null : _stream ??= StartPass(startRow, retain && _retainNext);
+            if (_grid != null)
+            {
+                return null;
+            }
+
+            h = _stream = StartPass(startRow, retain && _retainNext);
         }
+
+        // A pass holds a window of tile rows, or the whole frame when it keeps what it decodes.
+        _session.Keep(this, h.Session.Retaining ? FrameBytes : Math.Min(FrameBytes, 6L * Tile.Size * Width * Format.BytesPerPixel));
+        return h;
     }
 
     private StreamingSessionHandle StartPass(int startRow, bool retain) =>
@@ -458,6 +525,7 @@ internal sealed class DecodeSourceNode : Node
     /// <summary>A consumer needed a row that left the window: decode again from the top, or keep the whole frame once restarts run out.</summary>
     private void Recover(StreamingSessionHandle failed, bool retain, RenderContext context)
     {
+        bool materialized = false;
         lock (_gate)
         {
             if (!ReferenceEquals(_stream, failed))
@@ -481,7 +549,13 @@ internal sealed class DecodeSourceNode : Node
             else if (++_restarts > MaxRestarts)
             {
                 MaterializeLocked(context.CancellationToken);
+                materialized = true;
             }
+        }
+
+        if (materialized)
+        {
+            _session.Keep(this, FrameBytes);
         }
     }
 
@@ -495,8 +569,11 @@ internal sealed class DecodeSourceNode : Node
 
         lock (_gate)
         {
-            return MaterializeLocked(cancellationToken);
+            g = MaterializeLocked(cancellationToken);
         }
+
+        _session.Keep(this, FrameBytes);
+        return g;
     }
 
     private TileGrid MaterializeLocked(CancellationToken cancellationToken)
