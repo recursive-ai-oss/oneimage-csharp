@@ -81,7 +81,9 @@ internal sealed record PaintCost(double Area, double Rows, double Shapes)
                     if (p.HasFill)
                     {
                         Rows += PathWork.Estimate(p.Geometry, transform, height);
-                        painted += area + Pattern(p.FillPaint, area, depth);
+                        // What the shape covers, not its box: a map or a plot is full of long thin shapes.
+                        double inside = Math.Min(area, PathWork.Covered(p.Geometry, transform, view.X1, view.Y1));
+                        painted += inside + Pattern(p.FillPaint, inside, depth);
                     }
 
                     if (p.HasStroke)
