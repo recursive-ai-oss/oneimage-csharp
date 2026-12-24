@@ -154,7 +154,7 @@ internal static class PsdParser
         long layerEnd = pos + len;
         if (len > 0)
         {
-            ParseLayerSection(io, pos, layerEnd, s, limits, layers);
+            ParseLayerSection(io, pos, layerEnd, s, limits, imageLimits, layers);
         }
 
         pos = layerEnd;
@@ -239,7 +239,7 @@ internal static class PsdParser
         }
     }
 
-    private static void ParseLayerSection(FileIo io, long start, long end, PsdStructure s, PsdLimits limits, bool wantLayers)
+    private static void ParseLayerSection(FileIo io, long start, long end, PsdStructure s, PsdLimits limits, ImageLimits imageLimits, bool wantLayers)
     {
         bool psb = s.Header.Psb;
         long pos = start;
@@ -261,7 +261,7 @@ internal static class PsdParser
             s.CompositeHasAlpha = count < 0;
             if (wantLayers)
             {
-                ParseLayerInfo(io, infoStart, infoEnd, s, limits);
+                ParseLayerInfo(io, infoStart, infoEnd, s, limits, imageLimits);
             }
         }
 
@@ -348,7 +348,7 @@ internal static class PsdParser
                     if (wantLayers && s.Layers.Count == 0)
                     {
                         s.CompositeHasAlpha = neg;
-                        ParseLayerInfo(io, pos, pos + len, s, limits);
+                        ParseLayerInfo(io, pos, pos + len, s, limits, imageLimits);
                     }
                     else
                     {
@@ -423,7 +423,7 @@ internal static class PsdParser
         }
     }
 
-    private static void ParseLayerInfo(FileIo io, long start, long end, PsdStructure s, PsdLimits limits)
+    private static void ParseLayerInfo(FileIo io, long start, long end, PsdStructure s, PsdLimits limits, ImageLimits imageLimits)
     {
         bool psb = s.Header.Psb;
         long pos = start;
@@ -542,7 +542,63 @@ internal static class PsdParser
             }
         }
 
+        CheckLayerExpansion(io, s.Header, layers, limits, imageLimits);
         s.Layers.AddRange(layers);
+    }
+
+    // Decoded layers are all held at once, and ZIP can pack a thousand bytes of them into one byte of file.
+    private static void CheckLayerExpansion(FileIo io, PsdHeader header, List<RawLayer> layers, PsdLimits limits, ImageLimits imageLimits)
+    {
+        if (double.IsPositiveInfinity(imageLimits.MaxExpansionRatio) || header.Mode == PsdColorMode.Multichannel)
+        {
+            return;
+        }
+
+        long allowed = (long)Math.Min(Math.Max(1L << 30, (double)limits.MaxLayerExpansionRatio * io.Length), 1e18);
+        int bytesPerPixel = PsdFile.DocumentFormatFor(header).Format.BytesPerPixel;
+        long decoded = 0;
+        foreach (RawLayer layer in layers)
+        {
+            bool zipPixels = false;
+            foreach (RawChannel ch in layer.Channels)
+            {
+                if (ch.Length <= 2 || !IsZip(io, ch))
+                {
+                    continue;
+                }
+
+                if (ch.Id >= -1)
+                {
+                    zipPixels = true;
+                }
+                else if (layer.Mask is { } m)
+                {
+                    bool real = ch.Id == -3 && m.HasReal;
+                    long w = (long)(real ? m.RealRight : m.Right) - (real ? m.RealLeft : m.Left);
+                    long h = (long)(real ? m.RealBottom : m.Bottom) - (real ? m.RealTop : m.Top);
+                    decoded = Add(decoded, Math.Clamp(w, 0, 1 << 24) * Math.Clamp(h, 0, 1 << 24));
+                }
+            }
+
+            if (zipPixels)
+            {
+                decoded = Add(decoded, (long)Math.Min((double)layer.Width * layer.Height * bytesPerPixel, 1e18));
+            }
+
+            if (decoded > allowed)
+            {
+                throw new ImageLimitException($"The ZIP-compressed layers decode to more than {allowed} bytes (PsdLimits.MaxLayerExpansionRatio).");
+            }
+        }
+
+        static long Add(long a, long b) => b > long.MaxValue - a ? long.MaxValue : a + b;
+    }
+
+    private static bool IsZip(FileIo io, RawChannel ch)
+    {
+        Span<byte> code = stackalloc byte[2];
+        io.ReadAt(ch.Position, code);
+        return BinaryPrimitives.ReadUInt16BigEndian(code) is 2 or 3;
     }
 
     private static void ParseExtra(byte[] extra, RawLayer layer, bool psb, PsdLimits limits, ref long kept)

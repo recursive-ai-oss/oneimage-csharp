@@ -494,6 +494,31 @@ public class PaintAndMaskLimitTests
     }
 
     [Fact]
+    public void ZipLayersFarLargerThanTheirFileAreRefused()
+    {
+        // Two 16,000 x 16,000 layers are 2 GB as RGBA, declared by a file of a few hundred bytes.
+        List<Hostile.Rec> Layers16K(byte compression) => Enumerable.Range(0, 2).Select(_ =>
+        {
+            var r = new Hostile.Rec { Right = 16_000, Bottom = 16_000 };
+            r.Channels.Add([0, compression, 0]);
+            return r;
+        }).ToList();
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<ImageLimitException>(() => PsdFile.Load(Hostile.File(8, 8, Layers16K(2))));
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 16 << 20);
+
+        // Past the ratio check the three bytes are found to be too few, still before the channel is allocated.
+        var raised = new PsdReadOptions { PsdLimits = new PsdLimits { MaxLayerExpansionRatio = int.MaxValue } };
+        before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<ImageFormatException>(() => PsdFile.Load(Hostile.File(8, 8, Layers16K(2)), raised));
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 64 << 20);
+
+        // Run-length layers are never refused for their ratio.
+        Assert.Throws<ImageFormatException>(() => PsdFile.Load(Hostile.File(8, 8, Layers16K(1))));
+    }
+
+    [Fact]
     public void LayersThatPaintTheCanvasTooOftenAreRefused()
     {
         // Each adjustment layer paints the whole 8000 x 8000 canvas; eight stay under the 2^29 floor and nine do not.

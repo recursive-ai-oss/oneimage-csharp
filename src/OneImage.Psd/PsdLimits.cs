@@ -28,6 +28,15 @@ public sealed class PsdLimits
     /// </summary>
     public long MaxDecodedChannelBytes { get; init; } = 16L << 30;
 
+    /// <summary>
+    /// Gets how many times the size of the file the layers stored with ZIP compression may take once decoded and held in a document (their
+    /// pixels in the document's format, and their raster masks). It only applies above 1 GiB, so a file is refused, with
+    /// <see cref="ImageLimitException"/>, when those bytes are over both 1 GiB and this many times the file. Raw and run-length layers
+    /// cannot expand that far and are not counted. Not applied when <see cref="ImageLimits.MaxExpansionRatio"/> is unbounded
+    /// (<see cref="ImageLimits.Unrestricted"/>). Default 100.
+    /// </summary>
+    public int MaxLayerExpansionRatio { get; init; } = 100;
+
     /// <summary>Gets the most bytes one channel may take decoded in memory at once (ZIP-compressed channels are inflated whole). The default is 1 GiB.</summary>
     public long MaxChannelBytes { get; init; } = 1L << 30;
 

@@ -120,6 +120,12 @@ internal sealed class ChannelReader
                             throw new ImageLimitException($"A ZIP-compressed channel would take {total} bytes decoded; the limit is {limits.MaxChannelBytes}.");
                         }
 
+                        // Deflate expands at most 1032 times, so less data than that cannot fill the channel: say so before allocating it.
+                        if (total / 1032 > length)
+                        {
+                            throw new ImageFormatException("ZIP-compressed channel data ends early.");
+                        }
+
                         byte[] packed = io.ReadAt(position, length, limits.MaxChannelBytes);
                         _decoded = Zip(packed, total, compression == 3, width, height * channels, depth, imageLimits);
                         break;
