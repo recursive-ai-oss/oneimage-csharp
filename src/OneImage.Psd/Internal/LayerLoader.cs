@@ -32,6 +32,10 @@ internal sealed class LayerLoader
     private readonly Document _doc;
     private readonly List<GroupLayer> _stack = [];
 
+    // What rendering the layers read so far paints, and how many mask pixels were built from vector paths (which cost no file data).
+    private long _painted;
+    private long _pathMaskPixels;
+
     public LayerLoader(PsdFile file, PsdStructure s, SampleKind kind, bool gray, ColorProfile? sourceProfile, ImageLimits limits, PsdLimits psd, bool drawFills, CancellationToken ct)
     {
         _drawFills = drawFills;
@@ -265,6 +269,37 @@ internal sealed class LayerLoader
         }
 
         _file.Infos[layer] = info;
+        CountPaint(layer);
+    }
+
+    private long PaintAllowance => Math.Max(1L << 29, (long)Math.Min((double)_psd.MaxPaintPasses * _doc.Width * _doc.Height, 1e18));
+
+    private void Paint(long pixels)
+    {
+        _painted += pixels;
+        if (_painted > PaintAllowance)
+        {
+            throw new ImageLimitException($"Rendering the layers would paint more than {PaintAllowance} pixels (PsdLimits.MaxPaintPasses).");
+        }
+    }
+
+    private void CountPaint(Layer layer)
+    {
+        if (!layer.Visible)
+        {
+            return;
+        }
+
+        long area = (long)_doc.Width * _doc.Height;
+        if (layer is PixelLayer pl)
+        {
+            long w = Math.Min((long)pl.X + pl.Pixels.Width, _doc.Width) - Math.Max(pl.X, 0);
+            long h = Math.Min((long)pl.Y + pl.Pixels.Height, _doc.Height) - Math.Max(pl.Y, 0);
+            area = w > 0 && h > 0 ? w * h : 0;
+        }
+
+        int effects = layer is PixelLayer or FillLayer && layer.Style is { } style ? style.Effects.Count(static e => e.Enabled) : 0;
+        Paint(area * (1 + Math.Min(effects, _psd.MaxEffectsPerLayer)));
     }
 
     private static string ReadUnicodeName(ReadOnlySpan<byte> data, string fallback)
@@ -597,7 +632,8 @@ internal sealed class LayerLoader
             return new ImageRect(x0, y0, Math.Max(1, Saturating.ToInt32(Math.Round(path.Bounds.Right)) - x0), Math.Max(1, Saturating.ToInt32(Math.Round(path.Bounds.Bottom)) - y0));
         }
 
-        if (layer is not PixelLayer pl || pl.Pixels.Width * (long)pl.Pixels.Height > 1L << 26)
+        // A layer that was given no channel data is transparent everywhere: there is nothing to search, however large its rectangle.
+        if (layer is not PixelLayer pl || pl.Pixels.Width * (long)pl.Pixels.Height > 1L << 26 || !rl.Channels.Any(static c => c.Id >= -1 && c.Length > 2))
         {
             return null;
         }
@@ -660,17 +696,31 @@ internal sealed class LayerLoader
             }
         }
 
-        // The canvas covers the raster mask's rectangle, grown to the document when a path is applied.
+        // The canvas covers the raster mask's rectangle, grown to the part of the path that can be seen. Elsewhere the path covers nothing,
+        // which the mask's outside value says without a pixel being stored.
         ImageRect area = rect;
         if (path != null)
         {
-            area = m == null || !hasPixels ? _doc.Bounds : UnionOf(rect, _doc.Bounds);
+            ImageRect visible = _doc.Bounds;
             if (layer.Style is { Footprint: > 0 } style)
             {
                 // The outline of a shape that runs off the canvas is still the edge its effects follow, so the path is rasterized a little past the
                 // canvas (bounded: the pixels outside are never shown).
-                area = UnionOf(area, Layer.Widen(_doc.Bounds, Math.Min(style.Footprint, MaxEffectOverscan)));
+                visible = Layer.Widen(visible, Math.Min(style.Footprint, MaxEffectOverscan));
             }
+
+            // A feathered mask reaches past its path, by as far as the blur does.
+            double feather = m != null && double.IsFinite(m.Feather) ? Math.Clamp(m.Feather, 0, 1000) : 0;
+            ImageRect? shape = PathArea(path.Bounds, visible, feather > 0 ? Math.Ceiling(4 * feather) + 2 : 1);
+            area = shape is { } s ? (hasPixels ? UnionOf(rect, s) : s) : rect;
+            long pixels = (long)area.Width * area.Height;
+            _pathMaskPixels += pixels;
+            if (_pathMaskPixels > _limits.MaxTotalPixels)
+            {
+                throw new ImageLimitException($"The vector masks take more than {_limits.MaxTotalPixels} pixels in total.");
+            }
+
+            Paint(PathWork.Estimate(path, System.Numerics.Matrix3x2.Identity, _doc.Height));
             if (area.X != 0 || area.Y != 0)
             {
                 path = VectorMask.Parse(vector!.Data.Span, _doc.Width, _doc.Height, area.X, area.Y, out _, out _);
@@ -694,7 +744,7 @@ internal sealed class LayerLoader
         {
             ApplyPath(mask, path, invert, m != null && hasPixels);
             // Outside the canvas the raster mask's background shows through the vector mask's own outside value.
-            mask.OutsideValue = (byte)(m == null ? (invert ? 255 : 0) : background * (invert ? 255 : 0) / 255);
+            mask.OutsideValue = (byte)(!hasPixels ? (invert ? 255 : 0) : background * (invert ? 255 : 0) / 255);
         }
 
         if (m != null)
@@ -707,6 +757,18 @@ internal sealed class LayerLoader
         {
             mask.Enabled = !vectorDisabled;
         }
+    }
+
+    // The pixels of a path's box, widened by a margin and then to whole tiles (which keeps the rasterizer's and the blur's grid where it
+    // was for a mask of the whole canvas), that lie within the visible rectangle; null if none do.
+    private static ImageRect? PathArea(RectangleF box, ImageRect visible, double margin)
+    {
+        static double Down(double v) => Math.Floor(v / Tile.Size) * Tile.Size;
+        double x0 = Math.Max(visible.X, Down(box.Left - margin));
+        double y0 = Math.Max(visible.Y, Down(box.Top - margin));
+        double x1 = Math.Min(visible.Right, -Down(-(box.Right + margin)));
+        double y1 = Math.Min(visible.Bottom, -Down(-(box.Bottom + margin)));
+        return x1 > x0 && y1 > y0 ? new ImageRect((int)x0, (int)y0, (int)(x1 - x0), (int)(y1 - y0)) : null;
     }
 
     private static ImageRect UnionOf(ImageRect a, ImageRect b)

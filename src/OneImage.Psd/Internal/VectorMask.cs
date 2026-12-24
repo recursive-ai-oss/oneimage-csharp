@@ -96,6 +96,7 @@ internal static class VectorMask
         // Vertical component first, then horizontal, each a signed 8.24 fixed-point fraction of the image height or width.
         double y = BinaryPrimitives.ReadInt32BigEndian(p) / 16777216.0;
         double x = BinaryPrimitives.ReadInt32BigEndian(p.Slice(4)) / 16777216.0;
-        return ((float)(x * width - originX), (float)(y * height - originY));
+        // Moving the origin after rounding to float keeps a point where it is relative to the pixel grid, whatever the origin.
+        return ((float)(x * width) - originX, (float)(y * height) - originY);
     }
 }
