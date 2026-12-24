@@ -137,20 +137,23 @@ internal sealed class DecodeSourceNode : Node
     private bool CanRetain => (long)Width * Height * Format.BytesPerPixel <= RetainLimitBytes;
 
     /// <summary>
-    /// Prepares for a read that will work through the frame from the top: a sliding-window pass that already moved on is dropped so
+    /// Prepares for a read that will work through its output from the top: a sliding-window pass that already moved on is dropped so
     /// the read starts a fresh one, instead of missing its first row and counting a restart. A pass that retains rows, or a window that still holds the top, is kept.
+    /// With <paramref name="goesBack"/> (the read will return to decoded rows a window would have dropped, as for a rotated frame) any
+    /// sliding window is dropped and the next pass retains from the start, so no pass is spent finding that out.
     /// </summary>
-    public void BeginForwardPass()
+    public void BeginForwardPass(bool goesBack)
     {
         lock (_gate)
         {
-            if (_grid == null && _stream != null && !_stream.Session.Retaining && !_stream.Session.HoldsTop)
+            bool retain = goesBack && CanRetain;
+            if (_grid == null && _stream != null && !_stream.Session.Retaining && (retain || !_stream.Session.HoldsTop))
             {
                 _stream.Dispose();
                 _stream = null;
             }
 
-            _retainNext = false;
+            _retainNext = retain;
         }
     }
 
