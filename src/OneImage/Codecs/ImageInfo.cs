@@ -30,7 +30,15 @@ public sealed partial class ImageMetadata
 /// <param name="Height">Height in pixels.</param>
 /// <param name="Format">The pixel format the decoder delivers rows in.</param>
 /// <param name="Delay">Display time for animations (zero for still images).</param>
-public sealed record FrameInfo(int Width, int Height, PixelFormat Format, TimeSpan Delay = default);
+public sealed record FrameInfo(int Width, int Height, PixelFormat Format, TimeSpan Delay = default)
+{
+    /// <summary>
+    /// Gets why this frame cannot be drawn while the rest of the file can, or <see langword="null"/> for a usable frame. A decoder sets
+    /// it on a frame that it refuses on its own, such as a PDF page over a limit; such a frame is 1 x 1 pixels and reading its pixels
+    /// throws. A file with no usable frame fails to load instead.
+    /// </summary>
+    public string? Refusal { get; init; }
+}
 
 /// <summary>What a decoder learned from the headers, without decoding pixels.</summary>
 public sealed class ImageInfo

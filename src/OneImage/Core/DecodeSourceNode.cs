@@ -281,6 +281,9 @@ internal sealed class DecodeSourceNode : Node
         (_session.Info.DecoderState as IReleasableFrameState)?.ReleaseFrame(_frame);
     }
 
+    /// <summary>Why the decoder refused this frame on its own at load, or null.</summary>
+    public string? Refusal => _session.Info.Frames[_frame].Refusal;
+
     private bool SupportsRegion => (_session.Decoder.Capabilities & DecoderCapabilities.Region) != 0;
 
     private bool SupportsScale => (_session.Decoder.Capabilities & DecoderCapabilities.Scale) != 0;

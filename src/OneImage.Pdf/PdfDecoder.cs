@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using OneImage.Pdf.Render;
 using OnePdf;
 
@@ -13,8 +14,11 @@ internal sealed class PdfDecoder : IImageDecoder
     public DecoderCapabilities Capabilities => DecoderCapabilities.RandomAccess | DecoderCapabilities.RenderAtSize;
 
     /// <summary>What a loaded document remembers between pulls: the parsed document and, per page, the shared render state.</summary>
-    private sealed class State(PdfDocument document, PageCache pages) : IReleasableFrameState
+    private sealed class State(PdfDocument document, PageCache pages, ImageException?[] refused) : IReleasableFrameState
     {
+        /// <summary>Per frame, why the page was refused at load, or null.</summary>
+        public ImageException?[] Refused { get; } = refused;
+
         public PdfDocument Document { get; } = document;
 
         public PageCache Pages { get; } = pages;
@@ -61,14 +65,31 @@ internal sealed class PdfDecoder : IImageDecoder
 
             var frames = new FrameInfo[count];
             var pages = new PdfPage[count];
+            var refused = new ImageException?[count];
+            int usable = 0;
             for (int i = 0; i < count; i++)
             {
-                PdfPage page = doc.Pages[options.FirstPage + i];
-                (double wPts, double hPts) = PageGeometry.Size(page, options);
-                int w = PageGeometry.ToPixels(wPts, options.Dpi), h = PageGeometry.ToPixels(hPts, options.Dpi);
-                limits.CheckFrame(w, h);
-                frames[i] = new FrameInfo(w, h, PixelFormat.Rgba8);
-                pages[i] = page;
+                // A page that cannot be used is refused alone: it reports 1 x 1, so that nothing is allocated for it, and reading it throws.
+                try
+                {
+                    PdfPage page = doc.Pages[options.FirstPage + i];
+                    (double wPts, double hPts) = PageGeometry.Size(page, options);
+                    int w = PageGeometry.ToPixels(wPts, options.Dpi), h = PageGeometry.ToPixels(hPts, options.Dpi);
+                    limits.CheckFrame(w, h);
+                    frames[i] = new FrameInfo(w, h, PixelFormat.Rgba8);
+                    pages[i] = page;
+                    usable++;
+                }
+                catch (Exception ex) when (ex is PdfException or ImageLimitException or ImageFormatException)
+                {
+                    refused[i] = ex is PdfException pdf ? (ImageException)PdfErrors.Map(pdf) : (ImageException)ex;
+                    frames[i] = new FrameInfo(1, 1, PixelFormat.Rgba8) { Refusal = $"Page index {options.FirstPage + i}: {refused[i]!.Message}" };
+                }
+            }
+
+            if (usable == 0)
+            {
+                ExceptionDispatchInfo.Throw(refused[0]!);
             }
 
             // The document reads the bytes where they are; the cache holds on to their owner for as long as pages can be drawn.
@@ -78,7 +99,7 @@ internal sealed class PdfDecoder : IImageDecoder
                 options.Limits.PageCacheBytes,
                 (i, recorded) => new PageRender(pages[i], options, decoders, options.FirstPage + i, recorded),
                 (source as ReadOnlyMemoryStream)?.Owner);
-            return new ImageInfo(_format, frames, 0, null, new State(doc, cache));
+            return new ImageInfo(_format, frames, 0, null, new State(doc, cache, refused));
         }
         catch (PdfException ex)
         {
@@ -95,6 +116,12 @@ internal sealed class PdfDecoder : IImageDecoder
     public void DecodeFrame(Stream source, ImageInfo info, int frameIndex, in DecodeRequest request, IRowSink sink, ImageLimits limits, CancellationToken cancellationToken)
     {
         FrameInfo frame = info.Frames[frameIndex];
+        var state = (State)info.DecoderState!;
+        if (state.Refused[frameIndex] is { } why)
+        {
+            throw why is ImageLimitException ? new ImageLimitException(frame.Refusal!, why) : new ImageFormatException(frame.Refusal!, why);
+        }
+
         int tw = request.TargetWidth > 0 ? request.TargetWidth : frame.Width;
         int th = request.TargetHeight > 0 ? request.TargetHeight : frame.Height;
         limits.CheckFrame(tw, th);
@@ -104,7 +131,6 @@ internal sealed class PdfDecoder : IImageDecoder
             throw new ImageOperationException("The requested PDF region lies outside the target size.");
         }
 
-        var state = (State)info.DecoderState!;
         PageRender render = state.Pages.Acquire(frameIndex);
         try
         {

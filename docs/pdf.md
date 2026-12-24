@@ -16,6 +16,8 @@ pdf.Frames[0].ToImage().Resize(width: 400).Save("thumb.webp");   // drawn at 400
 
 `PdfRenderOptions`: `Dpi` (150), `FirstPage`/`PageCount` (the selected pages are frames; the frame size is the page box, with rotation and user unit applied, times dpi/72, rounded to the nearest pixel), `Box` (crop box, limited to the media box), `Annotations` (view, print or none), `GenerateAppearances` (true), `Background` (opaque white; pass a transparent color for the page content alone), `Password`, `Limits` (`PdfRenderLimits`) and `DocumentLimits` (OnePDF's parsing and interpretation limits). Everything is documented on the types.
 
+A page that cannot be used on its own (its size at the chosen DPI is over the `ImageLimits`, for example through a huge `/UserUnit`, or its page object cannot be read) does not stop the file from loading. Its frame is 1 × 1 pixel, `Frames[i].Refusal` (and `FrameInfo.Refusal` from `Image.Identify`) says why, and reading its pixels throws `ImageLimitException` or `ImageFormatException`, so saving or resizing every page fails rather than leaving one out. A selection with no usable page fails to load.
+
 ## Images that are left out
 
 An image that cannot be shown is skipped and the rest of the page is drawn. Without the log or the switch below nothing says so, and a page whose images were left out can come out blank: for a scan, an empty page. To find out:

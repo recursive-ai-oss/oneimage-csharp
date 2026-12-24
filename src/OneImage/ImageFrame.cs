@@ -30,6 +30,13 @@ public sealed partial class ImageFrame
     /// <summary>Gets the display time of this frame (zero for still images).</summary>
     public TimeSpan Delay { get; }
 
+    /// <summary>
+    /// Gets why this frame of a loaded image cannot be drawn, or <see langword="null"/> when nothing was refused at load (see
+    /// <see cref="FrameInfo.Refusal"/>). Reading the pixels of a refused frame, alone or as part of saving the image, throws.
+    /// Images made by operations do not carry it.
+    /// </summary>
+    public string? Refusal => Node is DecodeSourceNode d ? d.Refusal : null;
+
     internal Node Node { get; }
 
     // Kept on the node, so this frame and any single-frame image made from it (ToImage) share one set of planes.

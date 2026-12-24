@@ -13,6 +13,12 @@ namespace OneImage.Pdf;
 /// (<see cref="Image.Identify(string, LoadOptions?)"/>) opens the document and reads page dictionaries only; no content is run.
 /// </para>
 /// <para>
+/// <b>Refused pages.</b> A page that cannot be used on its own (its size is over the <see cref="ImageLimits"/>, or its page object cannot
+/// be read) does not stop the others from loading. Its frame is 1 x 1, <see cref="ImageFrame.Refusal"/> and <see cref="FrameInfo.Refusal"/>
+/// say why, and reading its pixels (also by saving or resizing all pages) throws <see cref="ImageLimitException"/> or
+/// <see cref="ImageFormatException"/>. A selection with no usable page fails to load.
+/// </para>
+/// <para>
 /// <b>Drawing.</b> A page's content is interpreted once, on the first pull of pixels, into a display list. The picture is then drawn in
 /// fixed 128 x 128 pixel cells by replaying only the part of the list that touches the cell, so a region is exactly the same pixels as
 /// the same region of a whole render, at any thread count, and large pages stream. Output is 8-bit sRGB straight RGBA, drawn on
