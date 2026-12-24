@@ -38,7 +38,7 @@ public sealed partial class ImageFrame
     /// <summary>
     /// Gives back the memory this frame holds that came from decoding and can be computed again: the plane kept for region reads
     /// (see <see cref="CopyPixelsTo{T}(Span{T}, ImageRect, int, CancellationToken)"/>), the rows a sequential decode holds, a decode that was materialized into tiles, decoder block
-    /// caches, and the cached tiles of every operation between the decode and this frame (a gray conversion, a resize, ...).
+    /// caches, what a decoder keeps to draw the frame again (a PDF page's drawing commands and pictures), and the cached tiles of every operation between the decode and this frame (a gray conversion, a resize, ...).
     /// The frame and every image made from it stay valid; a later read decodes and computes again, giving the same pixels.
     /// Frames and images derived from the same load share one decode, so they recompute too. Pixels you copied out are yours and are not touched.
     /// Does nothing for frames that are not decoded lazily (made from pixels or a <see cref="Canvas"/>).

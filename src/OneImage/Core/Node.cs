@@ -166,7 +166,7 @@ internal abstract class Node
             Volatile.Read(ref n._planes)?.Release();
             if (n is DecodeSourceNode d)
             {
-                d.ReleaseDecoded();
+                d.ReleaseOnRequest();
             }
             else
             {

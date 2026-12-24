@@ -50,12 +50,33 @@ public sealed class PdfRenderLimits
     /// Gets the largest number of pixels of finished pictures (images as drawn, possibly reduced, and pattern tiles) kept for one page
     /// so that every part of the page that needs them shares them. When the pictures of a page together exceed the budget, the one used
     /// least recently is dropped and built again if it is needed later, which costs time but not memory. The decoded samples of an
-    /// image are never kept once its picture is built, so this bound is what the page holds on to between draws.
+    /// image are never kept once its picture is built. This bound applies to one page, while it is drawn and afterwards;
+    /// <see cref="MaxDocumentCacheBytes"/> bounds what all pages of the document keep together.
     /// A single image picture is never larger than half the budget (at least 1,048,576 pixels): one that the page would show larger is
     /// built at that size, so it is a little softer but is decoded once and shared by every part of the page, instead of being decoded
     /// again for each 128-pixel cell that touches it. Pages whose images are shown below that size are not changed. Default 2^26.
     /// </summary>
     public long MaxCachedPixels { get; init; } = 1L << 26;
+
+    /// <summary>
+    /// Gets how many bytes one loaded document may keep between draws, so that drawing a page again costs no interpreting or image
+    /// decoding. A quarter of it (at least 4 MiB, at most 64 MiB) goes to OnePDF's cache of parsed objects and decoded streams, which
+    /// includes the samples of images stored without a picture codec; the rest is for the pages, each of which keeps its drawing commands
+    /// (their size is estimated), its image pictures (4 bytes a pixel, at most <see cref="MaxCachedPixels"/> pixels of them and of
+    /// pattern tiles for one page), its pattern tiles and its shading tables. Over the limit, the pages drawn longest ago are dropped,
+    /// each as a whole; a dropped page is rebuilt when drawn again and gives the same pixels. The page drawn last is kept even when it
+    /// alone is over the limit (so drawing it region by region does not rebuild it for every region), and so are pages being drawn at
+    /// that moment, so the total can exceed the limit by those. The limit never changes pixels. Fonts and the file's own bytes are not
+    /// counted. <see cref="ImageFrame.ReleaseDecodedPixels"/> drops one page at once, <see cref="Image.ReleaseDecodedPixels"/> all of
+    /// them. Default 2^27 (128 MiB).
+    /// </summary>
+    public long MaxDocumentCacheBytes { get; init; } = 1L << 27;
+
+    /// <summary>The share of <see cref="MaxDocumentCacheBytes"/> that OnePDF's document cache gets.</summary>
+    internal long ParsedCacheBytes => Math.Clamp(MaxDocumentCacheBytes / 4, 4L << 20, 64L << 20);
+
+    /// <summary>The rest of <see cref="MaxDocumentCacheBytes"/>, for what the pages keep.</summary>
+    internal long PageCacheBytes => Math.Max(0, MaxDocumentCacheBytes - ParsedCacheBytes);
 
     /// <summary>
     /// Gets the largest number of image pixels that one read of a page (a whole render or a region) may decode in total. An image is

@@ -25,13 +25,27 @@ internal sealed partial class PageRender
     private readonly object _cacheGate = new();
     private readonly LinkedList<CacheEntry> _lru = new();
 
-    public PageRender(PdfPage page, PdfRenderOptions options, PdfImageDecoderRegistry decoders, int pageIndex)
+    public PageRender(PdfPage page, PdfRenderOptions options, PdfImageDecoderRegistry decoders, int pageIndex, HashSet<(int Number, int Generation, string? Inline)> recorded)
     {
+        _recorded = recorded;
         _pageIndex = pageIndex;
         _page = page;
         _decodeOptions = new PdfImageOptions { Decoders = decoders };
         _options = options;
     }
+
+    /// <summary>Whether interpreting the page failed. Such a page holds nothing but the failure.</summary>
+    public bool Failed => _failure is not null;
+
+    /// <summary>
+    /// An estimate of the bytes this page keeps between draws: its display list, pictures, pattern tiles and shading tables. What OnePDF
+    /// keeps for the document as a whole (fonts, parsed objects) is not part of it.
+    /// </summary>
+    public long KeptBytes => _list is null
+        ? 0
+        : Interlocked.Read(ref _listBytes) + (4 * Interlocked.Read(ref _cachedPixels)) + (_luts.Count * (long)ShadingLut.Bytes) + (_slots.Count * 256L);
+
+    private long _listBytes;
 
     public PdfRenderLimits Limits => _options.Limits;
 
@@ -95,6 +109,7 @@ internal sealed partial class PageRender
                 var probe = new InfoProbe(list);
                 _page.Interpret(probe, o, ct);
                 _info = probe.Info;
+                Interlocked.Exchange(ref _listBytes, probe.Bytes);
                 _list = list;
             }
             catch (PdfException ex)
@@ -607,7 +622,19 @@ internal sealed partial class PageRender
     /// <summary>Records the page info while forwarding every call to the display list.</summary>
     private sealed class InfoProbe(PdfDisplayList list) : PdfDevice
     {
+        // The display list does not tell its size, so it is added up from the calls: a base for its tables, a record per call with its
+        // share of the graphics states, and the data that grows with the call.
+        private const int ListBytes = 48 * 1024;
+        private const int CallBytes = 128;
+        private const int GlyphBytes = 56;
+
         public PdfPageInfo Info { get; private set; }
+
+        public long Bytes { get; private set; } = ListBytes;
+
+        private void Count(long data = 0) => Bytes += CallBytes + data;
+
+        private void Count(in PdfPath path) => Count(path.VerbBytes.Length + (8L * path.Points.Length));
 
         public override void BeginPage(in PdfPageInfo page)
         {
@@ -615,45 +642,125 @@ internal sealed partial class PageRender
             list.BeginPage(in page);
         }
 
-        public override void EndPage() => list.EndPage();
+        public override void EndPage()
+        {
+            Count();
+            list.EndPage();
+        }
 
-        public override void FillPath(in PdfPath path, bool evenOdd, in PdfGraphicsState state) => list.FillPath(in path, evenOdd, in state);
+        public override void FillPath(in PdfPath path, bool evenOdd, in PdfGraphicsState state)
+        {
+            Count(in path);
+            list.FillPath(in path, evenOdd, in state);
+        }
 
-        public override void StrokePath(in PdfPath path, in PdfGraphicsState state) => list.StrokePath(in path, in state);
+        public override void StrokePath(in PdfPath path, in PdfGraphicsState state)
+        {
+            Count(in path);
+            list.StrokePath(in path, in state);
+        }
 
-        public override void FillStrokePath(in PdfPath path, bool evenOdd, in PdfGraphicsState state) => list.FillStrokePath(in path, evenOdd, in state);
+        public override void FillStrokePath(in PdfPath path, bool evenOdd, in PdfGraphicsState state)
+        {
+            Count(in path);
+            list.FillStrokePath(in path, evenOdd, in state);
+        }
 
-        public override void PushClip(in PdfPath path, bool evenOdd, in PdfGraphicsState state) => list.PushClip(in path, evenOdd, in state);
+        public override void PushClip(in PdfPath path, bool evenOdd, in PdfGraphicsState state)
+        {
+            Count(in path);
+            list.PushClip(in path, evenOdd, in state);
+        }
 
-        public override void PushTextClip(in PdfGraphicsState state) => list.PushTextClip(in state);
+        public override void PushTextClip(in PdfGraphicsState state)
+        {
+            Count();
+            list.PushTextClip(in state);
+        }
 
-        public override void PopClip() => list.PopClip();
+        public override void PopClip()
+        {
+            Count();
+            list.PopClip();
+        }
 
-        public override void ShowGlyphRun(in PdfGlyphRun run, in PdfGraphicsState state) => list.ShowGlyphRun(in run, in state);
+        public override void ShowGlyphRun(in PdfGlyphRun run, in PdfGraphicsState state)
+        {
+            Count(GlyphBytes * (long)run.Glyphs.Length);
+            list.ShowGlyphRun(in run, in state);
+        }
 
-        public override void BeginType3Glyph(in PdfType3GlyphInfo glyph, in PdfGraphicsState state) => list.BeginType3Glyph(in glyph, in state);
+        public override void BeginType3Glyph(in PdfType3GlyphInfo glyph, in PdfGraphicsState state)
+        {
+            Count();
+            list.BeginType3Glyph(in glyph, in state);
+        }
 
-        public override void EndType3Glyph() => list.EndType3Glyph();
+        public override void EndType3Glyph()
+        {
+            Count();
+            list.EndType3Glyph();
+        }
 
-        public override void DrawImage(in PdfImage image, in PdfGraphicsState state) => list.DrawImage(in image, in state);
+        public override void DrawImage(in PdfImage image, in PdfGraphicsState state)
+        {
+            Count(image.IsInline ? image.InlineData.Length : 0);
+            list.DrawImage(in image, in state);
+        }
 
-        public override void PaintShading(PdfShading shading, in PdfGraphicsState state) => list.PaintShading(shading, in state);
+        public override void PaintShading(PdfShading shading, in PdfGraphicsState state)
+        {
+            Count();
+            list.PaintShading(shading, in state);
+        }
 
-        public override void BeginGroup(in PdfGroupInfo group, in PdfGraphicsState state) => list.BeginGroup(in group, in state);
+        public override void BeginGroup(in PdfGroupInfo group, in PdfGraphicsState state)
+        {
+            Count();
+            list.BeginGroup(in group, in state);
+        }
 
-        public override void EndGroup() => list.EndGroup();
+        public override void EndGroup()
+        {
+            Count();
+            list.EndGroup();
+        }
 
-        public override void BeginSoftMask(in PdfSoftMaskInfo mask, in PdfGraphicsState state) => list.BeginSoftMask(in mask, in state);
+        public override void BeginSoftMask(in PdfSoftMaskInfo mask, in PdfGraphicsState state)
+        {
+            Count();
+            list.BeginSoftMask(in mask, in state);
+        }
 
-        public override void EndSoftMask() => list.EndSoftMask();
+        public override void EndSoftMask()
+        {
+            Count();
+            list.EndSoftMask();
+        }
 
-        public override void BeginMarkedContent(string tag, PdfDictionary? properties) => list.BeginMarkedContent(tag, properties);
+        public override void BeginMarkedContent(string tag, PdfDictionary? properties)
+        {
+            Count();
+            list.BeginMarkedContent(tag, properties);
+        }
 
-        public override void EndMarkedContent() => list.EndMarkedContent();
+        public override void EndMarkedContent()
+        {
+            Count();
+            list.EndMarkedContent();
+        }
 
-        public override void BeginAnnotation(in PdfAnnotationInfo annotation) => list.BeginAnnotation(in annotation);
+        public override void BeginAnnotation(in PdfAnnotationInfo annotation)
+        {
+            Count();
+            list.BeginAnnotation(in annotation);
+        }
 
-        public override void EndAnnotation() => list.EndAnnotation();
+        public override void EndAnnotation()
+        {
+            Count();
+            list.EndAnnotation();
+        }
     }
 }
 

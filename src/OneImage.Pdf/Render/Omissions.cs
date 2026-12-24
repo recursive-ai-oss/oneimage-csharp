@@ -44,7 +44,8 @@ internal sealed partial class PageRender
     // Inline images have no object number, so their diagnostics can only be told apart by when they appear: one decode at a time per document.
     private static readonly ConditionalWeakTable<PdfDocument, object> s_inlineGates = new();
 
-    private readonly HashSet<(int Number, int Generation, string? Inline)> _recorded = new();
+    // Outlives this object: a page that is dropped and drawn again does not report the same image twice.
+    private readonly HashSet<(int Number, int Generation, string? Inline)> _recorded;
 
     private bool Tracking => _options.OmittedContent is not null || _options.ThrowOnOmittedContent;
 

@@ -134,6 +134,13 @@ internal interface IReleasableDecoderState
     void ReleaseCached();
 }
 
+/// <summary>Decoder state that keeps something per frame for later reads, which a caller can ask to have back (see <see cref="ImageFrame.ReleaseDecodedPixels"/>).</summary>
+internal interface IReleasableFrameState
+{
+    /// <summary>Drops what is kept for the frame; it is rebuilt on demand. Reads of the frame running at the time are not disturbed.</summary>
+    void ReleaseFrame(int frame);
+}
+
 /// <summary>
 /// A frame decoded on demand, in one of three modes picked from the decoder's capabilities and the frame size:
 /// <list type="bullet">
@@ -265,6 +272,13 @@ internal sealed class DecodeSourceNode : Node
         }
 
         ReleaseMaterialized();
+    }
+
+    /// <summary>As <see cref="ReleaseDecoded"/>, and also gives back what the decoder keeps for this frame: what the caller asked for, not the engine's own housekeeping.</summary>
+    public void ReleaseOnRequest()
+    {
+        ReleaseDecoded();
+        (_session.Info.DecoderState as IReleasableFrameState)?.ReleaseFrame(_frame);
     }
 
     private bool SupportsRegion => (_session.Decoder.Capabilities & DecoderCapabilities.Region) != 0;

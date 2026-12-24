@@ -9,6 +9,9 @@ internal sealed class ShadingLut
 {
     public const int Size = 1024;
 
+    /// <summary>The bytes one table takes.</summary>
+    public const int Bytes = (Size + 1) * 3 * sizeof(float);
+
     private readonly float[] _rgb = new float[(Size + 1) * 3];
 
     public ShadingLut(PdfShading shading, double t0, double t1)

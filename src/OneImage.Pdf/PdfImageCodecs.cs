@@ -161,10 +161,9 @@ internal sealed class DctImageDecoder : IPdfImageDecoder
 
     private static PdfDecodedImage? DecodeCore(in PdfImageDecodeRequest request, CancellationToken ct)
     {
-        byte[] data = request.Data.ToArray();
         ImageLimits limits = ImageLimits.Default;
         JpegHeaders headers;
-        using (var ms = new MemoryStream(data))
+        using (var ms = new ReadOnlyMemoryStream(request.Data))
         {
             JpegReader reader = new(ms);
             try
@@ -198,7 +197,7 @@ internal sealed class DctImageDecoder : IPdfImageDecoder
         PixelFormat format = Plan(f, headers).Format(precision);
         limits.CheckFrame(f.Width, f.Height);
         var sink = new CollectSink(f.Width, f.Height, format);
-        using (var ms = new MemoryStream(data))
+        using (var ms = new ReadOnlyMemoryStream(request.Data))
         {
             JpegDecoderCore.Decode(ms, new DecodeRequest(new ImageRect(0, 0, f.Width, f.Height)), sink, limits, ct, Plan);
         }

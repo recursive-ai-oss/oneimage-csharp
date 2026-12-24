@@ -13,21 +13,23 @@ internal sealed class PdfDecoder : IImageDecoder
     public DecoderCapabilities Capabilities => DecoderCapabilities.RandomAccess | DecoderCapabilities.RenderAtSize;
 
     /// <summary>What a loaded document remembers between pulls: the parsed document and, per page, the shared render state.</summary>
-    private sealed class State(PdfDocument document, PageRender[] pages)
+    private sealed class State(PdfDocument document, PageCache pages) : IReleasableFrameState
     {
         public PdfDocument Document { get; } = document;
 
-        public PageRender[] Pages { get; } = pages;
+        public PageCache Pages { get; } = pages;
+
+        public void ReleaseFrame(int frame) => Pages.Release(frame);
     }
 
     public ImageInfo ReadInfo(Stream source, ImageLimits limits)
     {
         PdfRenderOptions options = _format.Options;
-        byte[] bytes = ReadAll(source, options.Limits.MaxFileBytes);
+        ReadOnlyMemory<byte> bytes = Contents(source, options.Limits.MaxFileBytes);
         PdfDocument doc;
         try
         {
-            doc = PdfDocument.Open(bytes, new PdfOpenOptions { Limits = options.DocumentLimits ?? PdfLimits.Default, Password = options.Password });
+            doc = PdfDocument.Open(bytes, new PdfOpenOptions { Limits = options.DocumentLimits ?? PdfLimits.Default, Password = options.Password, ObjectCacheBytes = options.Limits.ParsedCacheBytes });
         }
         catch (PdfPasswordException ex)
         {
@@ -58,7 +60,7 @@ internal sealed class PdfDecoder : IImageDecoder
             }
 
             var frames = new FrameInfo[count];
-            var pages = new PageRender[count];
+            var pages = new PdfPage[count];
             for (int i = 0; i < count; i++)
             {
                 PdfPage page = doc.Pages[options.FirstPage + i];
@@ -66,10 +68,17 @@ internal sealed class PdfDecoder : IImageDecoder
                 int w = PageGeometry.ToPixels(wPts, options.Dpi), h = PageGeometry.ToPixels(hPts, options.Dpi);
                 limits.CheckFrame(w, h);
                 frames[i] = new FrameInfo(w, h, PixelFormat.Rgba8);
-                pages[i] = new PageRender(page, options, _format.Decoders, options.FirstPage + i);
+                pages[i] = page;
             }
 
-            return new ImageInfo(_format, frames, 0, null, new State(doc, pages));
+            // The document reads the bytes where they are; the cache holds on to their owner for as long as pages can be drawn.
+            PdfImageDecoderRegistry decoders = _format.Decoders;
+            var cache = new PageCache(
+                count,
+                options.Limits.PageCacheBytes,
+                (i, recorded) => new PageRender(pages[i], options, decoders, options.FirstPage + i, recorded),
+                (source as ReadOnlyMemoryStream)?.Owner);
+            return new ImageInfo(_format, frames, 0, null, new State(doc, cache));
         }
         catch (PdfException ex)
         {
@@ -96,16 +105,30 @@ internal sealed class PdfDecoder : IImageDecoder
         }
 
         var state = (State)info.DecoderState!;
-        CellRenderer.Render(state.Pages[frameIndex], tw, th, region, sink, cancellationToken);
+        PageRender render = state.Pages.Acquire(frameIndex);
+        try
+        {
+            CellRenderer.Render(render, tw, th, region, sink, cancellationToken);
+        }
+        finally
+        {
+            state.Pages.Finish(frameIndex, render);
+        }
     }
 
-    private static byte[] ReadAll(Stream source, long max)
+    /// <summary>The file's bytes: the memory behind the stream where there is one (nothing is copied), else a copy of the stream.</summary>
+    private static ReadOnlyMemory<byte> Contents(Stream source, long max)
     {
         source.Position = 0;
         long length = source.Length;
         if (length > max)
         {
             throw new ImageLimitException($"The PDF file is larger than the limit of {max} bytes.");
+        }
+
+        if (source is ReadOnlyMemoryStream memory)
+        {
+            return memory.Data;
         }
 
         var bytes = new byte[length];
