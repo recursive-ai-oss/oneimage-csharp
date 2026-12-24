@@ -12,6 +12,27 @@ internal sealed class SourceCache
     private readonly Dictionary<object, object> _kept = [];
     private long _pixels;
 
+    /// <summary>Gets the pixels kept now.</summary>
+    public long Pixels
+    {
+        get
+        {
+            lock (this)
+            {
+                return _pixels;
+            }
+        }
+    }
+
+    public void Clear()
+    {
+        lock (this)
+        {
+            _kept.Clear();
+            _pixels = 0;
+        }
+    }
+
     public object? Get(object key)
     {
         lock (this)

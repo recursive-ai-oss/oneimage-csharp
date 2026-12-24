@@ -47,9 +47,9 @@ public sealed class PsdLimits
     public int MaxDescriptorItems { get; init; } = 65_536;
 
     /// <summary>
-    /// Gets how much painting the layers of one file may ask for when the document is rendered: for every visible layer the pixels of the
-    /// canvas it covers (all of them for a group, fill or adjustment layer), once more for each effect, plus the edge work of vector mask
-    /// paths. The allowance is this multiple of the pixels of the canvas, and never less than 2^29. A file past it fails with
+    /// Gets how much painting the layers of one file may ask for when the document is rendered: for every layer that is drawn (not hidden, and
+    /// not in a hidden group) the pixels of the canvas it covers, limited to the rectangle of a mask that hides everything outside it, and for
+    /// each effect the same pixels widened by the reach of the effects, plus the edge work of vector mask paths. The allowance is this multiple of the pixels of the canvas, and never less than 2^29. A file past it fails with
     /// <see cref="ImageLimitException"/> when its layers are loaded (not at identify, and not when only the merged image is read).
     /// Default 1,000.
     /// </summary>

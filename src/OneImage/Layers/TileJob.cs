@@ -559,10 +559,13 @@ internal sealed partial class TileJob
         }
     }
 
+    // Where the layer can show at all: a mask that hides everything outside its rectangle limits it to that rectangle.
+    private static ImageRect Extent(LayerState l) => l.Mask is { Outside: 0 } mask ? l.Bounds.Intersect(mask.Area) : l.Bounds;
+
     /// <summary>True when the layer can change this tile: its bounds overlap it and, for a pixel layer, some tile under it is not empty.</summary>
     private bool Touches(LayerState l)
     {
-        ImageRect hit = l.Bounds.Intersect(_rect);
+        ImageRect hit = Extent(l).Intersect(_rect);
         if (hit.IsEmpty)
         {
             return false;

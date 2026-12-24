@@ -16,6 +16,8 @@ internal static class Hostile
 
         public int Bottom { get; set; } = 1;
 
+        public byte Flags { get; set; }
+
         public List<byte[]> Channels { get; } = [];
         public List<(string Key, byte[] Data)> Blocks { get; } = [];
     }
@@ -111,7 +113,7 @@ internal static class Hostile
 
             info.Write("8BIM"u8);
             info.Write("norm"u8);
-            info.Write([255, 0, 0, 0]);
+            info.Write([255, 0, r.Flags, 0]);
             var extra = new MemoryStream();
             extra.Write(new byte[8]); // no mask, no blending ranges
             extra.Write([1, (byte)'L', 0, 0]);
@@ -438,7 +440,7 @@ public class HostileFileTests
 public class PaintAndMaskLimitTests
 {
     // A vector mask path: one closed square from (from, from) to (to, to), as fractions of the document.
-    private static byte[] SquarePath(double from, double to)
+    internal static byte[] SquarePath(double from, double to)
     {
         var ms = new MemoryStream();
         void U16(int v) => ms.Write([(byte)(v >> 8), (byte)v]);
@@ -465,7 +467,7 @@ public class PaintAndMaskLimitTests
         return ms.ToArray();
     }
 
-    private static List<Hostile.Rec> Layers(int count, string key, byte[] data) => Enumerable.Range(0, count).Select(_ =>
+    internal static List<Hostile.Rec> Layers(int count, string key, byte[] data) => Enumerable.Range(0, count).Select(_ =>
     {
         var r = new Hostile.Rec { Right = 0, Bottom = 0 };
         r.Blocks.Add((key, data));
@@ -531,3 +533,106 @@ public class PaintAndMaskLimitTests
         Assert.Throws<ImageLimitException>(() => PsdFile.Load(Hostile.File(8000, 8000, Layers(1100, "nvrt", []))));
     }
 }
+
+public class HonestDesignTests
+{
+    // The descriptor of a solid red fill.
+    private static byte[] Red()
+    {
+        var ms = new MemoryStream();
+        void U32(uint v) => ms.Write([(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v]);
+        void Name(string key) => ms.Write(System.Text.Encoding.ASCII.GetBytes(key));
+        void Head(string cls, uint count)
+        {
+            U32(1);
+            ms.Write([0, 0]);
+            U32(0);
+            Name(cls);
+            U32(count);
+        }
+
+        U32(16);
+        Head("null", 1);
+        U32(0);
+        Name("Clr Objc");
+        Head("RGBC", 3);
+        foreach ((string key, double value) in new[] { ("Rd  ", 255.0), ("Grn ", 0.0), ("Bl  ", 0.0) })
+        {
+            U32(0);
+            Name(key);
+            Name("doub");
+            long bits = BitConverter.DoubleToInt64Bits(value);
+            U32((uint)(bits >> 32));
+            U32((uint)bits);
+        }
+
+        return ms.ToArray();
+    }
+
+    private static List<Hostile.Rec> Shapes(int count) => Enumerable.Range(0, count).Select(i =>
+    {
+        var r = new Hostile.Rec { Right = 0, Bottom = 0 };
+        r.Blocks.Add(("SoCo", Red()));
+        double at = (i % 90) / 100.0;
+        r.Blocks.Add(("vmsk", PaintAndMaskLimitTests.SquarePath(at, at + 0.04)));
+        return r;
+    }).ToList();
+
+    [Fact]
+    public void ADesignOfManyShapeLayersLoadsAndRenders()
+    {
+        using PsdFile file = PsdFile.Load(Hostile.File(1000, 1000, Shapes(1100)));
+        Rgba32[] pixels = file.Document.Render().ToArray<Rgba32>();
+        Assert.Equal(new Rgba32(255, 0, 0, 255), pixels[(20 * 1000) + 20]);
+        Assert.Equal(0, pixels[(20 * 1000) + 980].A);
+    }
+
+    [Fact]
+    public void LayersInAHiddenGroupAndHiddenLayersPaintNothing()
+    {
+        List<Hostile.Rec> recs = [Hostile.Divider(3)];
+        recs.AddRange(PaintAndMaskLimitTests.Layers(1100, "nvrt", []));
+        Hostile.Rec top = Hostile.Divider(1);
+        top.Flags = 2;
+        recs.Add(top);
+        foreach (Hostile.Rec r in PaintAndMaskLimitTests.Layers(1100, "nvrt", []))
+        {
+            r.Flags = 2;
+            recs.Add(r);
+        }
+
+        using PsdFile file = PsdFile.Load(Hostile.File(8000, 8000, recs));
+
+        // The same group, shown, is painted and refused.
+        top.Flags = 0;
+        Assert.Throws<ImageLimitException>(() => PsdFile.Load(Hostile.File(8000, 8000, recs)));
+    }
+
+    [Fact]
+    public void ManySmallLayersWithEffectsLoadAndRender()
+    {
+        using var document = new OneImage.Layers.Document(1024, 1024);
+        for (int i = 0; i < 1100; i++)
+        {
+            OneImage.Layers.FillLayer fill = document.CreateFillLayer("shape", new Rgba32(0, 0, 255, 255));
+            fill.AddMask(false, new ImageRect((i % 30) * 32, (i / 37) * 32, 24, 24)).Pixels.Clear(new Rgba32(255, 255, 255, 255));
+            if (i % 4 == 0)
+            {
+                fill.Style = new OneImage.Layers.LayerStyle([new OneImage.Layers.DropShadowEffect()]);
+            }
+
+            document.Root.Add(fill);
+        }
+
+        var saved = new MemoryStream();
+        using (PsdFile file = PsdFile.FromDocument(document))
+        {
+            file.Save(saved);
+        }
+
+        using PsdFile loaded = PsdFile.Load(saved.ToArray());
+        Assert.Equal(1100, loaded.Document.Root.Children.Count);
+        Assert.Equal(new Rgba32(0, 0, 255, 255), loaded.Document.Render().ToArray<Rgba32>()[(8 * 1024) + 8]);
+    }
+}
+

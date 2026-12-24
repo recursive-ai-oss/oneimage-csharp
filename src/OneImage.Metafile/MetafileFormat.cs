@@ -155,7 +155,7 @@ internal sealed class MetafileDecoder : IImageDecoder
     public DecoderCapabilities Capabilities => DecoderCapabilities.RandomAccess | DecoderCapabilities.RenderAtSize;
 
     /// <summary>What a decoded image remembers between tiles: the interpreted document, built once from the first stream that asks for pixels.</summary>
-    private sealed class State
+    internal sealed class State : IReleasableDecoderState
     {
         private readonly object _gate = new();
         private MetafileDocument? _doc;
@@ -164,6 +164,13 @@ internal sealed class MetafileDecoder : IImageDecoder
         private (int Width, int Height, Exception? Failure) _painted;
 
         public SourceCache Sources { get; } = new();
+
+        private bool? _clipsMove;
+
+        public bool ClipsMove(MetafileDocument doc) => _clipsMove ??= doc.Commands.Any(static c => c is OffsetClipCommand);
+
+        /// <summary>Drops the kept brush sources; a later read builds them again.</summary>
+        public void ReleaseCached() => Sources.Clear();
 
         /// <summary>Checks the painting a size asks for, once however many tiles of it are decoded.</summary>
         public void CheckPaint(int width, int height, Action check)
@@ -285,7 +292,7 @@ internal sealed class MetafileDecoder : IImageDecoder
 
         var output = whole
             * System.Numerics.Matrix3x2.CreateTranslation(-region.X, -region.Y);
-        var renderer = new MetafileRenderer(canvas, output, _antialias, new FontResolver(_fonts), cancellationToken, state.Sources);
+        var renderer = new MetafileRenderer(canvas, output, _antialias, new FontResolver(_fonts), cancellationToken, state.Sources, state.ClipsMove(doc));
         doc.Play(renderer);
         int length = region.Width * region.Height * 4;
         byte[] bytes = Pools<byte>.Pool.Rent(length);

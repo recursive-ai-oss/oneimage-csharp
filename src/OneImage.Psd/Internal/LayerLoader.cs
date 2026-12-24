@@ -85,6 +85,8 @@ internal sealed class LayerLoader
             _ct.ThrowIfCancellationRequested();
             Process(rl);
         }
+
+        CountLayerPaint();
     }
 
     private GroupLayer Current => _stack[^1];
@@ -269,7 +271,6 @@ internal sealed class LayerLoader
         }
 
         _file.Infos[layer] = info;
-        CountPaint(layer);
     }
 
     private long PaintAllowance => Math.Max(1L << 29, (long)Math.Min((double)_psd.MaxPaintPasses * _doc.Width * _doc.Height, 1e18));
@@ -283,23 +284,51 @@ internal sealed class LayerLoader
         }
     }
 
+    // What rendering the loaded tree paints. It is counted when every layer is read, because a group's record, with its visibility, follows
+    // the records of what it holds. A group's own composite covers no more than its layers do, so only they are counted.
+    private void CountLayerPaint()
+    {
+        var groups = new Stack<GroupLayer>();
+        groups.Push(_doc.Root);
+        while (groups.TryPop(out GroupLayer? group))
+        {
+            foreach (Layer layer in group.Children)
+            {
+                if (!layer.Visible || layer.Opacity <= 0f)
+                {
+                    continue;
+                }
+
+                if (layer is GroupLayer inner)
+                {
+                    groups.Push(inner);
+                }
+                else
+                {
+                    CountPaint(layer);
+                }
+            }
+        }
+    }
+
     private void CountPaint(Layer layer)
     {
-        if (!layer.Visible)
-        {
-            return;
-        }
+        ImageRect bounds = layer is PixelLayer pl ? new ImageRect(pl.X, pl.Y, pl.Pixels.Width, pl.Pixels.Height).Intersect(_doc.Bounds) : _doc.Bounds;
 
-        long area = (long)_doc.Width * _doc.Height;
-        if (layer is PixelLayer pl)
-        {
-            long w = Math.Min((long)pl.X + pl.Pixels.Width, _doc.Width) - Math.Max(pl.X, 0);
-            long h = Math.Min((long)pl.Y + pl.Pixels.Height, _doc.Height) - Math.Max(pl.Y, 0);
-            area = w > 0 && h > 0 ? w * h : 0;
-        }
+        // A mask that hides everything outside its rectangle limits what is painted to that rectangle.
+        ImageRect shown = layer.Mask is { Enabled: true, OutsideValue: 0, Density: >= 1f } mask
+            ? bounds.Intersect(new ImageRect(mask.X, mask.Y, mask.Pixels.Width, mask.Pixels.Height))
+            : bounds;
+        Paint(layer.FillOpacity > 0f ? (long)shown.Width * shown.Height : 0);
 
         int effects = layer is PixelLayer or FillLayer && layer.Style is { } style ? style.Effects.Count(static e => e.Enabled) : 0;
-        Paint(area * (1 + Math.Min(effects, _psd.MaxEffectsPerLayer)));
+        if (effects > 0)
+        {
+            // A fill layer's effects follow its mask; a pixel layer's may follow its pixels.
+            ImageRect shape = layer is FillLayer ? shown : bounds;
+            ImageRect reached = shape.IsEmpty ? shape : Layer.Widen(shape, layer.Style!.Footprint).Intersect(_doc.Bounds);
+            Paint((long)reached.Width * reached.Height * Math.Min(effects, _psd.MaxEffectsPerLayer));
+        }
     }
 
     private static string ReadUnicodeName(ReadOnlySpan<byte> data, string fallback)
