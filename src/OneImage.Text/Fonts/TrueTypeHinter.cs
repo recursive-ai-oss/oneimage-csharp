@@ -18,7 +18,7 @@ internal sealed class HintAbortException : Exception
 /// </summary>
 internal sealed class TrueTypeHinter
 {
-    private const int MaxInstructions = 1 << 20;
+    public const int MaxInstructions = 1 << 20;
     private const int MaxGlyphInstructions = 1 << 18;
 
     /// <summary>
@@ -156,6 +156,7 @@ internal sealed class TrueTypeHinter
             if (h._codes[0].Length > 0)
             {
                 ctx.Run(0, MaxInstructions);
+                h.SetupSteps += ctx.Steps;
             }
 
             ctx.Reset();
@@ -163,6 +164,7 @@ internal sealed class TrueTypeHinter
             if (h._codes[1].Length > 0)
             {
                 ctx.Run(1, MaxInstructions);
+                h.SetupSteps += ctx.Steps;
             }
 
             // What the control value program leaves in the CVT and storage, and in the graphics state variables that persist, is
@@ -183,6 +185,9 @@ internal sealed class TrueTypeHinter
     }
 
     private bool _defaultsStored;
+
+    /// <summary>Instructions the font and control value programs used to set this size up.</summary>
+    public int SetupSteps { get; private set; }
 
     /// <summary>
     /// Hints one simple glyph in place. <paramref name="x"/> and <paramref name="y"/> hold font units on entry and, on success, the
@@ -224,6 +229,8 @@ internal sealed class TrueTypeHinter
         glyph.Ends = contourEnds.ToArray();
         glyph.Contours = glyph.Ends.Length;
         glyph.Count = count + 4;
+        // The copies every call makes count too: a composite can ask for hundreds of calls.
+        budget.Steps -= (_storage.Length + _cvt.Length) / 64;
         var ctx = new Context(this, (int[])_storage.Clone(), (int[])_cvt.Clone());
         try
         {
@@ -281,6 +288,9 @@ internal sealed class TrueTypeHinter
     {
         /// <summary>Instructions left.</summary>
         public int Steps = MaxTotalGlyphInstructions;
+
+        /// <summary>Instructions this glyph has used.</summary>
+        public int Used => MaxTotalGlyphInstructions - Math.Max(0, Steps);
 
         /// <summary>True once the total ran out: the glyph is then drawn entirely unhinted.</summary>
         public bool Exhausted;
@@ -1267,6 +1277,7 @@ internal sealed class TrueTypeHinter
                         throw Abort("bad point range");
                     }
 
+                    Charge(hi - lo);
                     for (int p = lo; p <= hi; p++)
                     {
                         if (op == 0x81)
@@ -1481,6 +1492,16 @@ internal sealed class TrueTypeHinter
             }
 
             Cvt[i] = v;
+        }
+
+        // An instruction that walks a whole zone or contour costs as many steps as the points it visits.
+        private void Charge(int points)
+        {
+            _steps += points;
+            if (_steps > _budget)
+            {
+                throw Abort("instruction budget");
+            }
         }
 
         private int LoopCount()
@@ -1883,6 +1904,7 @@ internal sealed class TrueTypeHinter
                 end = z.Count - 1;
             }
 
+            Charge(Math.Max(0, end - start));
             for (int p = start; p <= end && p < z.Count; p++)
             {
                 if (!(z == refZone && p == refPoint))
@@ -1898,6 +1920,7 @@ internal sealed class TrueTypeHinter
             RefDisplacement(op, out int dx, out int dy, out Zone refZone, out int refPoint);
             Zone z = zid == 0 ? _twilight : Glyph!;
             int limit = zid == 0 ? z.Count : Math.Max(0, z.Count - 4);
+            Charge(limit);
             for (int p = 0; p < limit; p++)
             {
                 if (!(z == refZone && p == refPoint))
@@ -2072,6 +2095,7 @@ internal sealed class TrueTypeHinter
             }
 
             Zone z = Glyph;
+            Charge(z.Count);
             byte mask = x ? TouchX : TouchY;
             int[] cur = x ? z.CurX : z.CurY;
             int[] org = x ? z.OrgX : z.OrgY;

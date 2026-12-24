@@ -195,6 +195,7 @@ internal static class Woff2
 
         var faces = new List<Dictionary<uint, ReadOnlyMemory<byte>>>();
         var glyfCache = new Dictionary<int, GlyfResult>();
+        var rebuilt = new Dictionary<(int Table, int Source, int Form), ReadOnlyMemory<byte>>();
         if (faceIndices is null)
         {
             var all = new int[numTables];
@@ -203,20 +204,21 @@ internal static class Woff2
                 all[i] = i;
             }
 
-            faces.Add(BuildFace(all, entries, block, glyfCache));
+            faces.Add(BuildFace(all, entries, block, glyfCache, rebuilt));
         }
         else
         {
             foreach (int[] idx in faceIndices)
             {
-                faces.Add(BuildFace(idx, entries, block, glyfCache));
+                faces.Add(BuildFace(idx, entries, block, glyfCache, rebuilt));
             }
         }
 
         return faces;
     }
 
-    private static Dictionary<uint, ReadOnlyMemory<byte>> BuildFace(int[] indices, Entry[] entries, byte[] block, Dictionary<int, GlyfResult> glyfCache)
+    private static Dictionary<uint, ReadOnlyMemory<byte>> BuildFace(int[] indices, Entry[] entries, byte[] block, Dictionary<int, GlyfResult> glyfCache,
+        Dictionary<(int Table, int Source, int Form), ReadOnlyMemory<byte>> rebuilt)
     {
         uint glyfTag = Be.Tag("glyf");
         uint locaTag = Be.Tag("loca");
@@ -228,6 +230,7 @@ internal static class Woff2
         int glyfIndex = -1;
         int locaIndex = -1;
         int hmtxIndex = -1;
+        int headIndex = -1;
         foreach (int i in indices)
         {
             uint tag = entries[i].Tag;
@@ -245,7 +248,10 @@ internal static class Woff2
             }
             else
             {
-                tables.TryAdd(tag, new ReadOnlyMemory<byte>(block, entries[i].Offset, entries[i].Length));
+                if (tables.TryAdd(tag, new ReadOnlyMemory<byte>(block, entries[i].Offset, entries[i].Length)) && tag == headTag)
+                {
+                    headIndex = i;
+                }
             }
         }
 
@@ -273,10 +279,15 @@ internal static class Woff2
                 // The loca format the glyf header chose has to agree with head.indexToLocFormat.
                 if (tables.TryGetValue(headTag, out ReadOnlyMemory<byte> head) && head.Length >= 54 && Be.U16(head.Span, 50) != glyf.IndexFormat)
                 {
-                    byte[] fixedHead = head.ToArray();
-                    fixedHead[50] = 0;
-                    fixedHead[51] = (byte)glyf.IndexFormat;
-                    tables[headTag] = fixedHead;
+                    if (!rebuilt.TryGetValue((headIndex, glyfIndex, 0), out ReadOnlyMemory<byte> shared))
+                    {
+                        byte[] fixedHead = head.ToArray();
+                        fixedHead[50] = 0;
+                        fixedHead[51] = (byte)glyf.IndexFormat;
+                        rebuilt[(headIndex, glyfIndex, 0)] = shared = fixedHead;
+                    }
+
+                    tables[headTag] = shared;
                 }
             }
             else
@@ -309,7 +320,12 @@ internal static class Woff2
 
             int numHMetrics = Be.U16(hhea.Span, 34);
             Entry h = entries[hmtxIndex];
-            tables.TryAdd(hmtxTag, ReconstructHmtx(new ReadOnlySpan<byte>(block, h.Offset, h.Length), numHMetrics, glyf));
+            if (!rebuilt.TryGetValue((hmtxIndex, glyfIndex, numHMetrics), out ReadOnlyMemory<byte> hmtx))
+            {
+                rebuilt[(hmtxIndex, glyfIndex, numHMetrics)] = hmtx = ReconstructHmtx(new ReadOnlySpan<byte>(block, h.Offset, h.Length), numHMetrics, glyf);
+            }
+
+            tables.TryAdd(hmtxTag, hmtx);
         }
 
         return tables;

@@ -1569,6 +1569,7 @@ internal sealed class TextLayout
         var builders = new Dictionary<PaintKey, PathBuilder>();
         var order = new List<PaintKey>();
         var paintGraphs = new List<TextPart>();
+        HintWork? hintWork = _hinting ? new HintWork() : null;
 
         PathBuilder For(PaintKey key)
         {
@@ -1649,7 +1650,7 @@ internal sealed class TextLayout
                 }
 
                 Outline o = _hinting && route is null && !_vertical && st.Sx == st.Sy
-                    ? st.Face.GetHintedOutline(g.GlyphId, st.Sy * st.Face.UnitsPerEm)
+                    ? st.Face.GetHintedOutline(g.GlyphId, st.Sy * st.Face.UnitsPerEm, hintWork)
                     : st.Face.GetOutline(g.GlyphId);
                 if (!o.IsEmpty)
                 {
