@@ -178,7 +178,9 @@ internal sealed partial class TileJob
         }
 
         FxPlan plan = l.Fx!;
-        if (l.Node == null || Layer.Widen(l.Bounds, plan.Reach).Intersect(_rect).IsEmpty)
+        // Where the effects take their shape from the mask (as FxSource does), nothing is drawn further from the mask than they reach.
+        ImageRect shaped = l.Kind == LayerKind.Fill || plan.ShapeFromMask ? Extent(l) : l.Bounds;
+        if (l.Node == null || shaped.IsEmpty || Layer.Widen(shaped, plan.Reach).Intersect(_rect).IsEmpty)
         {
             return back;
         }
