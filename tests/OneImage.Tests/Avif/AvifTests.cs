@@ -438,8 +438,6 @@ public sealed class AvifTests
         Assert.Throws<ImageFormatException>(() => file.ReadData(new MemoryStream(data), file.Primary!));
     }
 
-    // ---- A minimal file built box by box ----
-
     [Fact]
     public void ItemIdsChosenToCollideAreSpreadOverTheTable()
     {
@@ -447,11 +445,32 @@ public sealed class AvifTests
         var buckets = new HashSet<uint>();
         for (uint k = 1; k <= 1000; k++)
         {
-            buckets.Add((uint)OneImage.Codecs.Avif.AvifParser.ItemIds.GetHashCode(k * 75431) % 75431);
+            buckets.Add((uint)AvifParser.ItemIds.GetHashCode(k * 75431) % 75431);
         }
 
         Assert.InRange(buckets.Count, 900, 1000);
     }
+
+    [Fact]
+    public void ATileListedManyTimesDoesNotRereadItsLongProperties()
+    {
+        // 4000 tiles, each naming a 1 MB auxiliary type with no NUL 253 times: a search of the whole box each time
+        // would read a terabyte.
+        const int Tiles = 4000;
+        byte[] associations = [1, 2, .. Enumerable.Repeat((byte)3, 253)];
+        byte[] file = Still(
+            entries: [Infe(1, "grid"), Infe(2, "av01")],
+            locations: [Location(1), Location(2)],
+            properties: [Full("ispe", 0, 0, U32(8), U32(6)), Box("av1C", [0x81, 0, 0, 0]), Full("auxC", 0, 0, Enumerable.Repeat((byte)'u', 1 << 20).ToArray())],
+            ipma: Full("ipma", 0, 0, U32(2), U16(1), [1, 1], U16(2), [(byte)associations.Length], associations),
+            extraMeta: Full("iref", 0, 0, Box("dimg", [U16(1), U16(Tiles), .. Enumerable.Repeat(U16(2), Tiles)])));
+
+        var parsed = (AvifFile)Image.Identify(file).DecoderState!;
+
+        Assert.Equal(Tiles, parsed.Primary!.Tiles!.Length);
+    }
+
+    // ---- A minimal file built box by box ----
 
     private static byte[] Still(
         uint width = 8,

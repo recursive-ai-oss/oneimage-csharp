@@ -538,12 +538,13 @@ internal static class AvifParser
         }
     }
 
-    private static bool IsAlphaUrn(ReadOnlySpan<byte> auxType)
-    {
-        int end = auxType.IndexOf((byte)0);
-        ReadOnlySpan<byte> urn = end < 0 ? auxType : auxType[..end];
-        return urn.SequenceEqual("urn:mpeg:mpegB:cicp:systems:auxiliary:alpha"u8) || urn.SequenceEqual("urn:mpeg:hevc:2015:auxid:1"u8);
-    }
+    // The URN ends at a NUL or at the end of the box. Only that much is read: every item and every tile may name the
+    // same property again, so searching a long box for its NUL would repeat the search without bound.
+    private static bool IsAlphaUrn(ReadOnlySpan<byte> auxType) =>
+        Is(auxType, "urn:mpeg:mpegB:cicp:systems:auxiliary:alpha"u8) || Is(auxType, "urn:mpeg:hevc:2015:auxid:1"u8);
+
+    private static bool Is(ReadOnlySpan<byte> auxType, ReadOnlySpan<byte> urn) =>
+        auxType.StartsWith(urn) && (auxType.Length == urn.Length || auxType[urn.Length] == 0);
 
     private static PixelFormat FormatFor(int depth, bool gray, bool alpha) => (depth > 8, gray, alpha) switch
     {
