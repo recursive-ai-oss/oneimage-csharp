@@ -72,6 +72,15 @@ public sealed class TiffEncoderOptions : ImageEncoderOptions
 /// whole file fail at load, because frame indexes must stay stable.
 /// </para>
 /// <para>
+/// <b>Limits on shared data:</b> pages, strips and tiles may point at the same bytes, so besides <see cref="ImageLimits"/> a file is
+/// refused with <see cref="ImageLimitException"/> when it has more than 2^22 strips and tiles over all pages, when its compressed
+/// strips and tiles (shared JPEG tables included), each counted as often as it is named, add up to more than 4 times the file size
+/// (and more than 32 MiB), or when its tiles decode to more than 4 times the image's raw size plus 64 MiB (less when
+/// <see cref="ImageLimits.MaxPixelsPerFrame"/> is below 2^24). The last two do not apply when
+/// <see cref="ImageLimits.MaxExpansionRatio"/> is infinite. Directories that overlap, holding more entries than the file has room
+/// for (and more than 65,536), are a format error. <see cref="ImageLimits.MaxJpegScanPasses"/> holds for every JPEG strip or tile.
+/// </para>
+/// <para>
 /// <b>Metadata:</b> ICC, XMP and IPTC are carried as raw blobs; EXIF is exposed as a small self-contained TIFF structure holding the
 /// descriptive tags (make, model, software, date, artist, copyright, description) and the EXIF and GPS directories. Orientation is
 /// reported, not applied.

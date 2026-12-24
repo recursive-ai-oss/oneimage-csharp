@@ -37,6 +37,11 @@ internal static class TiffBlockDecoder
         int rowBytes = (int)f.BlockRowBytes;
         int expected = checked(rows * rowBytes);
         CheckSizes(f, count, rows, expected, limits);
+        if (f.Codec == TiffCodec.None)
+        {
+            // Only the block's own rows are needed, whatever the byte count claims.
+            count = expected;
+        }
         byte[] input = Pools<byte>.Pool.Rent((int)Math.Min(count, int.MaxValue / 2));
         try
         {
@@ -206,7 +211,7 @@ internal static class TiffBlockDecoder
 
             case TiffCodec.Jpeg:
             case TiffCodec.OldJpeg:
-                TiffJpegSeam.DecodeBlock(f.Codec == TiffCodec.Jpeg ? f.JpegTables : null, input, f.BlockWidth, rows, f.SamplesPerPixel, f.YCbCr, raw);
+                TiffJpegSeam.DecodeBlock(f.Codec == TiffCodec.Jpeg ? f.JpegTables : null, input, f.BlockWidth, rows, f.SamplesPerPixel, f.YCbCr, limits.MaxJpegScanPasses, raw);
                 break;
 
             default:

@@ -9,7 +9,8 @@ namespace OneImage.Codecs.Tiff;
 /// <param name="components">Expected number of components.</param>
 /// <param name="ycbcrToRgb">Convert three YCbCr components to RGB (as libjpeg does for TIFF's YCbCr photometric); CMYK/YCCK is delivered unconverted.</param>
 /// <param name="destination">Receives <c>width * height * components</c> bytes. A stream whose size or component count disagrees is an <see cref="ImageFormatException"/>.</param>
-internal delegate void JpegBlockDecoder(ReadOnlySpan<byte> jpeg, int width, int height, int components, bool ycbcrToRgb, Span<byte> destination);
+/// <param name="maxScanPasses">The caller's bound on the passes of the scans (ImageLimits.MaxJpegScanPasses).</param>
+internal delegate void JpegBlockDecoder(ReadOnlySpan<byte> jpeg, int width, int height, int components, bool ycbcrToRgb, int maxScanPasses, Span<byte> destination);
 
 /// <summary>
 /// The seam between the TIFF codec and the JPEG codec. TIFF-specific work (merging the shared JPEGTables into each
@@ -25,7 +26,7 @@ internal static class TiffJpegSeam
     internal static bool IsAvailable => DecodeJpeg is not null;
 
     /// <summary>Decodes one JPEG-compressed strip, tile or whole old-style stream.</summary>
-    public static void DecodeBlock(byte[]? tables, ReadOnlySpan<byte> data, int width, int height, int components, bool ycbcrToRgb, Span<byte> destination)
+    public static void DecodeBlock(byte[]? tables, ReadOnlySpan<byte> data, int width, int height, int components, bool ycbcrToRgb, int maxScanPasses, Span<byte> destination)
     {
         JpegBlockDecoder? hook = DecodeJpeg;
         if (hook is null)
@@ -35,11 +36,11 @@ internal static class TiffJpegSeam
 
         if (tables is null || tables.Length < 4)
         {
-            hook(data, width, height, components, ycbcrToRgb, destination);
+            hook(data, width, height, components, ycbcrToRgb, maxScanPasses, destination);
             return;
         }
 
-        hook(Merge(tables, data), width, height, components, ycbcrToRgb, destination);
+        hook(Merge(tables, data), width, height, components, ycbcrToRgb, maxScanPasses, destination);
     }
 
     /// <summary>

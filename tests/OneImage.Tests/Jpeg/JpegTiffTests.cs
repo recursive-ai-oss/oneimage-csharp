@@ -56,6 +56,6 @@ public class JpegTiffTests
     {
         byte[] jpeg = JpegTestSupport.Read("base-420");
         byte[] dest = new byte[64 * 64 * 3];
-        Assert.Throws<ImageFormatException>(() => JpegTiffBridge.Decode(jpeg, 64, 64, 1, false, dest));
+        Assert.Throws<ImageFormatException>(() => JpegTiffBridge.Decode(jpeg, 64, 64, 1, false, 100, dest));
     }
 }

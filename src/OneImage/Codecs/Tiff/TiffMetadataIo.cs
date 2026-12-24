@@ -158,6 +158,7 @@ internal static class TiffMetadataIo
     private static List<TiffTreeEntry>? ReadTree(TiffFile file, List<TiffEntry> entries, int depth, ref long budget)
     {
         var list = new List<TiffTreeEntry>();
+        int pointersSeen = 0;
         foreach (TiffEntry e in entries)
         {
             bool pointer = e.Tag is TiffTag.ExifIfd or TiffTag.GpsIfd or TiffTag.InteropIfd;
@@ -174,6 +175,14 @@ internal static class TiffMetadataIo
                     continue;
                 }
 
+                // Only the first pointer of a kind is followed: each one reads a whole directory.
+                int bit = e.Tag == TiffTag.ExifIfd ? 1 : e.Tag == TiffTag.GpsIfd ? 2 : 4;
+                if ((pointersSeen & bit) != 0)
+                {
+                    continue;
+                }
+
+                pointersSeen |= bit;
                 long off = file.ReadIntegers(e, 1)[0];
                 List<TiffTreeEntry>? sub;
                 try

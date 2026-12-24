@@ -234,7 +234,7 @@ public sealed class TiffRobustnessTests
         // restore an empty hook for every later test.
         _ = ImageConfiguration.Default;
         JpegBlockDecoder? previous = TiffJpegSeam.DecodeJpeg;
-        TiffJpegSeam.DecodeJpeg = (jpeg, w, h, comps, ycc, dest) =>
+        TiffJpegSeam.DecodeJpeg = (jpeg, w, h, comps, ycc, maxScanPasses, dest) =>
         {
             calls++;
             dest.Fill(77);

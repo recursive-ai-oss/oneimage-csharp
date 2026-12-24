@@ -410,7 +410,7 @@ Everything read from untrusted bytes is checked against `ImageLimits` using head
 | `MaxPixelsPerFrame` | 2²⁸ |
 | `MaxDimension` | 65,535 |
 | `MaxFrames` | 1,000 |
-| `MaxTotalPixels` | 2³⁰ |
+| `MaxTotalPixels` (all frames) | 2³⁰ |
 | `MaxMetadataBytes` | 16 MB |
 | `MaxExpansionRatio` (inflate/LZW output vs. input) | 1,100 |
 | `MaxJpegScanPasses` (times the scans of one JPEG cover the image) | 100 |
