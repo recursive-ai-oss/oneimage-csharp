@@ -82,6 +82,7 @@ internal ref struct JpxBitReader
 /// </summary>
 internal sealed class JpxPacketReader
 {
+    // Visits of a resolution of a component at a position, over every tile of the decode.
     private const long MaxPositionSteps = 1L << 27;
 
     private readonly JpxTileComp[] _comps;
@@ -100,10 +101,12 @@ internal sealed class JpxPacketReader
     private readonly CancellationToken _cancel;
     private int _dataPos;
     private int _headerPos;
-    private long _steps;
+    private readonly long[] _steps;
+    private (int R, int C)[]? _present;
 
-    public JpxPacketReader(JpxTileComp[] comps, JpxSiz siz, ReadOnlyMemory<byte> data, ReadOnlyMemory<byte> packedHeaders, bool packed, int layers, int tx0, int ty0, int tx1, int ty1, long tagNodes, CancellationToken cancel)
+    public JpxPacketReader(JpxTileComp[] comps, JpxSiz siz, ReadOnlyMemory<byte> data, ReadOnlyMemory<byte> packedHeaders, bool packed, int layers, int tx0, int ty0, int tx1, int ty1, long tagNodes, long[] steps, CancellationToken cancel)
     {
+        _steps = steps;
         _comps = comps;
         _siz = siz;
         _data = data;
@@ -164,45 +167,89 @@ internal sealed class JpxPacketReader
         }
     }
 
+    // The resolutions of components that have precincts, by resolution and then component. Those without any hold no packet, and
+    // there can be far more of them than of the others, so no progression walks them.
+    private (int R, int C)[] Present()
+    {
+        var present = new List<(int R, int C)>();
+        for (int c = 0; c < _comps.Length; c++)
+        {
+            JpxTileComp tc = _comps[c];
+            for (int r = 0; r <= tc.Cod.Levels; r++)
+            {
+                if (tc.Res[r].PrecinctCount > 0)
+                {
+                    present.Add((r, c));
+                }
+            }
+        }
+
+        present.Sort();
+        return [.. present];
+    }
+
+    // The first layer some precinct of these has not been given yet: progression order changes may cover the same ground again.
+    private int FirstMissingLayer(List<(int R, int C)> pairs, int layerEnd)
+    {
+        int first = layerEnd;
+        foreach ((int r, int c) in pairs)
+        {
+            JpxResolution res = _comps[c].Res[r];
+            for (int k = 0; k < res.PrecinctCount && first > 0; k++)
+            {
+                first = Math.Min(first, res.LayersDone[k]);
+            }
+        }
+
+        return first;
+    }
+
     private bool RunVolume(JpxPoc v)
     {
         int le = Math.Min(v.LayerEnd, _layers);
-        int maxRes = 0;
-        foreach (JpxTileComp tc in _comps)
+        var pairs = new List<(int R, int C)>();
+        foreach ((int R, int C) p in _present ??= Present())
         {
-            maxRes = Math.Max(maxRes, tc.Cod.Levels + 1);
+            if (p.R >= v.ResStart && p.R < v.ResEnd && p.C >= v.CompStart && p.C < v.CompEnd)
+            {
+                pairs.Add(p);
+            }
         }
 
-        int rs = v.ResStart;
-        int re = Math.Min(v.ResEnd, maxRes);
-        int cs = v.CompStart;
-        int ce = Math.Min(v.CompEnd, _comps.Length);
+        int first = FirstMissingLayer(pairs, le);
+        if (first >= le)
+        {
+            return true;
+        }
+
+        _cancel.ThrowIfCancellationRequested();
         switch (v.Order)
         {
             case 0: // LRCP
-                for (int l = 0; l < le; l++)
+                for (int l = first; l < le; l++)
                 {
-                    for (int r = rs; r < re; r++)
+                    foreach ((int r, int c) in pairs)
                     {
-                        for (int c = cs; c < ce; c++)
+                        if (!AllPrecincts(c, r, l))
                         {
-                            if (!AllPrecincts(c, r, l))
-                            {
-                                return false;
-                            }
+                            return false;
                         }
                     }
                 }
 
                 return true;
             case 1: // RLCP
-                for (int r = rs; r < re; r++)
+                for (int at = 0, end; at < pairs.Count; at = end)
                 {
-                    for (int l = 0; l < le; l++)
+                    for (end = at + 1; end < pairs.Count && pairs[end].R == pairs[at].R; end++)
                     {
-                        for (int c = cs; c < ce; c++)
+                    }
+
+                    for (int l = first; l < le; l++)
+                    {
+                        for (int i = at; i < end; i++)
                         {
-                            if (!AllPrecincts(c, r, l))
+                            if (!AllPrecincts(pairs[i].C, pairs[i].R, l))
                             {
                                 return false;
                             }
@@ -212,79 +259,33 @@ internal sealed class JpxPacketReader
 
                 return true;
             case 2: // RPCL
-                for (int r = rs; r < re; r++)
+                for (int at = 0, end; at < pairs.Count; at = end)
                 {
-                    GetSteps(r, r + 1, cs, ce, out long dx, out long dy);
-                    for (long y = _ty0; y < _ty1; y = Next(y, dy))
+                    for (end = at + 1; end < pairs.Count && pairs[end].R == pairs[at].R; end++)
                     {
-                        for (long x = _tx0; x < _tx1; x = Next(x, dx))
-                        {
-                            if (!CountStep())
-                            {
-                                return false;
-                            }
+                    }
 
-                            for (int c = cs; c < ce; c++)
-                            {
-                                if (!PositionPackets(c, r, x, y, le))
-                                {
-                                    return false;
-                                }
-                            }
-                        }
+                    if (!RunPositions(pairs, at, end, le))
+                    {
+                        return false;
                     }
                 }
 
                 return true;
             case 3: // PCRL
-            {
-                GetSteps(rs, re, cs, ce, out long dx, out long dy);
-                for (long y = _ty0; y < _ty1; y = Next(y, dy))
-                {
-                    for (long x = _tx0; x < _tx1; x = Next(x, dx))
-                    {
-                        if (!CountStep())
-                        {
-                            return false;
-                        }
-
-                        for (int c = cs; c < ce; c++)
-                        {
-                            for (int r = rs; r < re; r++)
-                            {
-                                if (!PositionPackets(c, r, x, y, le))
-                                {
-                                    return false;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                return true;
-            }
-
+                pairs.Sort(static (a, b) => a.C != b.C ? a.C.CompareTo(b.C) : a.R.CompareTo(b.R));
+                return RunPositions(pairs, 0, pairs.Count, le);
             default: // CPRL
-                for (int c = cs; c < ce; c++)
+                pairs.Sort(static (a, b) => a.C != b.C ? a.C.CompareTo(b.C) : a.R.CompareTo(b.R));
+                for (int at = 0, end; at < pairs.Count; at = end)
                 {
-                    GetSteps(rs, re, c, c + 1, out long dx, out long dy);
-                    for (long y = _ty0; y < _ty1; y = Next(y, dy))
+                    for (end = at + 1; end < pairs.Count && pairs[end].C == pairs[at].C; end++)
                     {
-                        for (long x = _tx0; x < _tx1; x = Next(x, dx))
-                        {
-                            if (!CountStep())
-                            {
-                                return false;
-                            }
+                    }
 
-                            for (int r = rs; r < re; r++)
-                            {
-                                if (!PositionPackets(c, r, x, y, le))
-                                {
-                                    return false;
-                                }
-                            }
-                        }
+                    if (!RunPositions(pairs, at, end, le))
+                    {
+                        return false;
                     }
                 }
 
@@ -292,14 +293,30 @@ internal sealed class JpxPacketReader
         }
     }
 
-    private bool CountStep()
+    // Every position of the tile at which one of pairs[start..end] can have a precinct, and at each the packets of those that do.
+    private bool RunPositions(List<(int R, int C)> pairs, int start, int end, int layerEnd)
     {
-        if (++_steps > MaxPositionSteps)
+        GetSteps(pairs, start, end, out long dx, out long dy);
+        for (long y = _ty0; y < _ty1; y = Next(y, dy))
         {
-            throw new ImageLimitException("JPEG 2000 progression order visits too many positions.");
+            for (long x = _tx0; x < _tx1; x = Next(x, dx))
+            {
+                if (Interlocked.Add(ref _steps[0], end - start) > MaxPositionSteps)
+                {
+                    throw new ImageLimitException("JPEG 2000 progression order visits too many positions.");
+                }
+
+                _cancel.ThrowIfCancellationRequested();
+                for (int i = start; i < end; i++)
+                {
+                    if (!PositionPackets(pairs[i].C, pairs[i].R, x, y, layerEnd))
+                    {
+                        return false;
+                    }
+                }
+            }
         }
 
-        _cancel.ThrowIfCancellationRequested();
         return true;
     }
 
@@ -307,13 +324,7 @@ internal sealed class JpxPacketReader
 
     private bool AllPrecincts(int c, int r, int layer)
     {
-        JpxTileComp tc = _comps[c];
-        if (r > tc.Cod.Levels)
-        {
-            return true;
-        }
-
-        int n = tc.Res[r].PrecinctCount;
+        int n = _comps[c].Res[r].PrecinctCount;
         for (int k = 0; k < n; k++)
         {
             if (!ReadPacket(c, r, k, layer))
@@ -326,20 +337,18 @@ internal sealed class JpxPacketReader
     }
 
     // The step between positions that can start a precinct, as a gcd over the components and resolutions in play.
-    private void GetSteps(int rs, int re, int cs, int ce, out long dx, out long dy)
+    private void GetSteps(List<(int R, int C)> pairs, int start, int end, out long dx, out long dy)
     {
         dx = 0;
         dy = 0;
-        for (int c = cs; c < ce; c++)
+        for (int i = start; i < end; i++)
         {
+            (int r, int c) = pairs[i];
             JpxTileComp tc = _comps[c];
-            for (int r = rs; r < re && r <= tc.Cod.Levels; r++)
-            {
-                JpxResolution res = tc.Res[r];
-                int shift = tc.Cod.Levels - r;
-                dx = Gcd(dx, (long)_siz.XR[c] << (res.PpX + shift));
-                dy = Gcd(dy, (long)_siz.YR[c] << (res.PpY + shift));
-            }
+            JpxResolution res = tc.Res[r];
+            int shift = tc.Cod.Levels - r;
+            dx = Gcd(dx, (long)_siz.XR[c] << (res.PpX + shift));
+            dy = Gcd(dy, (long)_siz.YR[c] << (res.PpY + shift));
         }
 
         if (dx == 0)
@@ -368,17 +377,7 @@ internal sealed class JpxPacketReader
     private bool PositionPackets(int c, int r, long x, long y, int layerEnd)
     {
         JpxTileComp tc = _comps[c];
-        if (r > tc.Cod.Levels)
-        {
-            return true;
-        }
-
         JpxResolution res = tc.Res[r];
-        if (res.PrecinctCount == 0)
-        {
-            return true;
-        }
-
         int shift = tc.Cod.Levels - r;
         long xr = _siz.XR[c];
         long yr = _siz.YR[c];

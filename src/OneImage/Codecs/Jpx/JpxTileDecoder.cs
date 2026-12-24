@@ -34,6 +34,9 @@ internal sealed class JpxPlane
 /// <summary>Decodes one tile: tier-2 packets, tier-1 code-blocks, dequantization, inverse wavelet, component transform and level shift.</summary>
 internal static class JpxTileDecoder
 {
+    // Resolutions of components, summed over the tiles of one decode.
+    private const long MaxTileResolutions = 1L << 23;
+
     /// <summary>Decodes a tile into the planes. Returns true when the tile data was damaged or incomplete.</summary>
     /// <param name="cs">The indexed codestream.</param>
     /// <param name="tile">Tile index.</param>
@@ -41,8 +44,10 @@ internal static class JpxTileDecoder
     /// <param name="reduction">Resolution levels to drop.</param>
     /// <param name="planes">One plane per component; tile samples outside a plane's rectangle are dropped.</param>
     /// <param name="tier1Budget">Remaining coding-pass work allowance, in sample visits; reduced by this tile.</param>
+    /// <param name="steps">Position visits of the progression orders, then resolutions of tile-components built, so far in this
+    /// decode; increased by this tile.</param>
     /// <param name="ct">Cancellation.</param>
-    public static bool Decode(JpxCodestream cs, int tile, JpxDecodeOptions options, int reduction, JpxPlane[] planes, ref long tier1Budget, CancellationToken ct)
+    public static bool Decode(JpxCodestream cs, int tile, JpxDecodeOptions options, int reduction, JpxPlane[] planes, ref long tier1Budget, long[] steps, CancellationToken ct)
     {
         JpxSiz siz = cs.Siz;
         JpxTileEntry? entry = cs.Tiles[tile];
@@ -74,6 +79,13 @@ internal static class JpxTileDecoder
                 throw new ImageFormatException("A tile has fewer decomposition levels than the requested reduction.");
             }
 
+            // Every tile builds this much however few samples it has: 65,535 tiles of 4 components and 6 resolutions are 1.6
+            // million, while a megabyte of tiny tiles with 255 components and 33 resolutions would be 550 million.
+            if (Interlocked.Add(ref steps[1], cod.Levels + 1) > MaxTileResolutions)
+            {
+                throw new ImageLimitException("JPEG 2000 declares too many tiles, components and resolution levels together.");
+            }
+
             comps[c] = JpxTileBuilder.Build(c, tx0, ty0, tx1, ty1, siz, cod, quant, roi, reduction, ref blockBudget, ref tagNodes);
         }
 
@@ -101,7 +113,7 @@ internal static class JpxTileDecoder
             headers = Join(cs, entry, true);
         }
 
-        var reader = new JpxPacketReader(comps, siz, data, headers, packed, codSource.Layers, (int)tx0, (int)ty0, (int)tx1, (int)ty1, tagNodes, ct);
+        var reader = new JpxPacketReader(comps, siz, data, headers, packed, codSource.Layers, (int)tx0, (int)ty0, (int)tx1, (int)ty1, tagNodes, steps, ct);
         reader.ReadAll(codSource.Order, set.Poc.Count > 0 ? set.Poc : main.Poc);
         bool damaged = reader.Damaged || cs.Truncated;
         if (damaged && options.Strict)
