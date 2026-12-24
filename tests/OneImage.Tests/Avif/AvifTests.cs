@@ -440,6 +440,19 @@ public sealed class AvifTests
 
     // ---- A minimal file built box by box ----
 
+    [Fact]
+    public void ItemIdsChosenToCollideAreSpreadOverTheTable()
+    {
+        // As plain numbers all of these fall in one bucket of a table with 75431 buckets.
+        var buckets = new HashSet<uint>();
+        for (uint k = 1; k <= 1000; k++)
+        {
+            buckets.Add((uint)OneImage.Codecs.Avif.AvifParser.ItemIds.GetHashCode(k * 75431) % 75431);
+        }
+
+        Assert.InRange(buckets.Count, 900, 1000);
+    }
+
     private static byte[] Still(
         uint width = 8,
         uint height = 6,
