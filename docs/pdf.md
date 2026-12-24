@@ -1,6 +1,6 @@
 # PDF
 
-`RecursiveAI.OneImage.Pdf` (namespace `OneImage.Pdf`) draws PDF pages as an ordinary image format. It parses and interprets with [OnePDF](https://www.nuget.org/packages/RecursiveAI.OnePdf) (`RecursiveAI.OnePdf` and `RecursiveAI.OnePdf.Fonts`, 1.18.0 or later) and draws on OneImage's drawing engine, so a page is an `Image` like any other: it can be resized, cropped, converted and saved, and only the part of the page that is asked for is drawn.
+`RecursiveAI.OneImage.Pdf` (namespace `OneImage.Pdf`) draws PDF pages as an ordinary image format. It parses and interprets with [OnePDF](https://www.nuget.org/packages/RecursiveAI.OnePdf) (`RecursiveAI.OnePdf` and `RecursiveAI.OnePdf.Fonts`, 1.28.3 or later) and draws on OneImage's drawing engine, so a page is an `Image` like any other: it can be resized, cropped, converted and saved, and only the part of the page that is asked for is drawn.
 
 ```csharp
 var config = new ImageConfiguration().Add(new PdfFormat(new PdfRenderOptions { Dpi = 150 }));
@@ -76,6 +76,8 @@ Flate, LZW and CCITT streams are never `Damaged`: what could be read is drawn, e
 | `MaxPatternCopies` | 64 | further copies are not drawn into the tile |
 | `MaxCachedPixels` | 2²⁶ | finished pictures (images as drawn, pattern tiles) kept for the page; past the budget the least recently used image picture is dropped and rebuilt if needed again. A single image picture is never larger than half the budget (at least 1 Mpx): a larger one is built at that size, a little softer, once and shared. An image's decoded samples are never kept once its picture is built |
 | `MaxDecodedImagePixels` | 2²⁹ | the most image pixels one read of a page (a whole render or a region) may decode in total, counted per read (an image counts each time it is decoded); beyond it the read throws `ImageLimitException` naming the limit |
+
+OnePDF's own per-page bounds come with `DocumentLimits`. A page that makes more than `MaxDrawCallsPerPage` (2²¹) drawing calls or shows more than `MaxGlyphsPerPage` (2¹⁹) glyphs is drawn up to that point, without an exception. A stream that lists more than `MaxFilterChainLength` (32) filters is not decoded, whatever `MaxFilterChain` allows.
 
 A pattern that paints with itself is bounded by the nesting limit. The tests build one hostile file per row (`tests/OneImage.Pdf.Tests/LimitTests.cs`), including the allocation made before a refusal.
 

@@ -189,6 +189,101 @@ public class OmittedContentTests
         Check(Page(XObject(entries, data)), PdfOmittedReason.PartiallyDecoded, filter, 64, 64, 5);
     }
 
+    /// <summary>
+    /// The reader reports damage only as text. Each wording that counts as loss gets a stream that makes the reader write it, so a change
+    /// of wording in a later reader version fails here instead of going unreported.
+    /// </summary>
+    public static TheoryData<string, string, byte[]> Wordings()
+    {
+        const string Fax = "/Width 64 /Height 64 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode /DecodeParms ";
+        const string Eol = "000000000001";
+        const string White = Eol + "11011" + "00110101"; // one white Group 3 row of 64 pixels
+        byte[] flate = Zlib(Noise(64 * 64));
+        static string Predicted(string parms) => Gray(64, 64, $"/Filter /FlateDecode /DecodeParms << {parms} >>");
+        return new TheoryData<string, string, byte[]>
+        {
+            { "Flate: stream is truncated", Gray(64, 64, "/Filter /FlateDecode"), flate[..(flate.Length / 2)] },
+            { " (after ", Gray(64, 64, "/Filter /FlateDecode"), [0x78, 0x9C, 0x07, 0x00] }, // reserved block type
+            { "LZW: ", Gray(64, 64, "/Filter /LZWDecode"), [0x80, 0x7F, 0xFF, 0xFF] }, // a code far past the table
+            { "CCITT data ends inside a row", Fax + "<< /K 0 /Columns 64 /Rows 64 >>", Bits("11011") },
+            { "CCITT data had damaged rows", Fax + "<< /K 0 /Columns 64 /Rows 3 /EndOfLine true /DamagedRowsBeforeError 2 >>", Bits(White + Eol + "0000000011111111" + White) },
+            { "CCITT data holds ", Fax + "<< /K -1 /Columns 64 /Rows 64 >>", Bits("11111111" + Eol + Eol) },
+            { "CCITTFaxDecode /Columns", Fax + "<< /K -1 /Columns 0 >>", [0xFF] },
+            { "CCITT Group 4 data is invalid in row ", Fax + "<< /K -1 /Columns 64 /Rows 64 >>", Noise(100) },
+            { "RunLength: literal run is cut short", Gray(64, 64, "/Filter /RunLengthDecode"), [5, 1, 2] },
+            { "RunLength: repeat run has no byte", Gray(64, 64, "/Filter /RunLengthDecode"), [200] },
+            { "ASCIIHex: characters that are not", Gray(2, 2, "/Filter /ASCIIHexDecode"), "00zz112233>"u8.ToArray() },
+            { "ASCII85: invalid characters", Gray(2, 2, "/Filter /ASCII85Decode"), "!!{{!!!~>"u8.ToArray() },
+            { "Predictor: ", Predicted("/Predictor 7 /Columns 64"), flate },
+            { "Predictor: unknown PNG row filter", Predicted("/Predictor 12 /Columns 64"), Zlib(Enumerable.Repeat((byte)9, 65 * 64).ToArray()) },
+            { "Predictor: last row is incomplete", Predicted("/Predictor 12 /Columns 64"), Zlib(new byte[(65 * 63) + 10]) },
+            { "Image data holds ", Gray(64, 64, "/Filter /FlateDecode"), Zlib(Noise(1000)) },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(Wordings))]
+    public void EachKindOfDamageTheReaderReportsIsRecorded(string wording, string entries, byte[] data)
+    {
+        int width = entries.StartsWith("/Width 2 ", StringComparison.Ordinal) ? 2 : 64;
+        int at = entries.IndexOf("/Filter /", StringComparison.Ordinal) + 9;
+        string filter = entries[at..].Split(' ')[0];
+        PdfOmittedContent item = Check(Page(XObject(entries, data)), PdfOmittedReason.PartiallyDecoded, filter, width, width, 5);
+        Assert.Contains(wording, item.Message);
+    }
+
+    /// <summary>A string of 0 and 1 as bytes, first bit highest, the last byte padded with zeros.</summary>
+    private static byte[] Bits(string bits)
+    {
+        var bytes = new byte[(bits.Length + 7) / 8];
+        for (int i = 0; i < bits.Length; i++)
+        {
+            bytes[i / 8] |= (byte)((bits[i] - '0') << (7 - (i % 8)));
+        }
+
+        return bytes;
+    }
+
+    [Fact]
+    public void AStreamThatDecryptsBadlyIsRecorded()
+    {
+        byte[] plain = Page(XObject(Gray(16, 16), new byte[256]));
+        using OnePdf.PdfDocument document = OnePdf.PdfDocument.Open(plain, new OnePdf.PdfOpenOptions { AllowEditing = true });
+        using var saved = new MemoryStream();
+        document.Save(saved, new OnePdf.PdfSaveOptions
+        {
+            Encryption = OnePdf.PdfEncryptionAction.Set,
+            NewEncryption = new OnePdf.PdfEncryptionOptions(),
+        });
+        byte[] pdf = saved.ToArray();
+
+        // The last byte of the image's ciphertext holds its padding: changing it leaves the samples readable and the padding wrong.
+        string text = Latin(pdf);
+        int image = text.IndexOf("/Image", StringComparison.Ordinal);
+        int end = text.IndexOf("endstream", image, StringComparison.Ordinal);
+        while (pdf[end - 1] is (byte)'\n' or (byte)'\r')
+        {
+            end--;
+        }
+
+        pdf[end - 1] ^= 0x5A;
+
+        (_, PdfOmittedContentLog log) = Draw(pdf);
+        PdfOmittedContent item = Assert.Single(log.Items);
+        Assert.Equal(PdfOmittedReason.PartiallyDecoded, item.Reason);
+        Assert.Contains("could not be decrypted cleanly", item.Message);
+    }
+
+    [Fact]
+    public void AnExplicitMaskThatCannotBeDecodedMakesItsImagePartial()
+    {
+        byte[] pdf = Page(
+            XObject(Gray(16, 16, "/Mask 6 0 R"), new byte[256]),
+            XObject(Gray(16, 16), new byte[256])); // not a stencil mask
+        PdfOmittedContent item = Check(pdf, PdfOmittedReason.PartiallyDecoded, "", 16, 16, 5);
+        Assert.Contains("An explicit /Mask is not a decodable", item.Message);
+    }
+
     [Fact]
     public void BytesAfterTheLastCcittRowAreNotDamage()
     {
@@ -209,7 +304,7 @@ public class OmittedContentTests
         byte[] pdf = Page(
             XObject(Gray(16, 16, "/SMask 6 0 R"), new byte[256]),
             XObject(Gray(16, 16, "/Filter /DCTDecode"), Noise(100)));
-        Check(pdf, PdfOmittedReason.PartiallyDecoded, "", 16, 16, 5);
+        Assert.Contains("A soft mask could not be decoded", Check(pdf, PdfOmittedReason.PartiallyDecoded, "", 16, 16, 5).Message);
     }
 
     private static byte[] InlinePage(string image, int draws = 1) =>
