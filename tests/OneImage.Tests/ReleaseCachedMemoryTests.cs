@@ -64,6 +64,24 @@ public class ReleaseCachedMemoryTests
     }
 
     [Fact]
+    public void LargeScratchArraysAreLetGoToo()
+    {
+        var pool = Assert.IsType<ReleasablePool<byte>>(Pools<byte>.Pool);
+        byte[] large = pool.Rent(3_000_000);
+        Assert.Equal(1 << 22, large.Length);
+        pool.Return(large);
+        Assert.True(pool.PooledElements >= large.Length);
+
+        ImageEngine.ReleaseCachedMemory();
+
+        Assert.Equal(0, pool.PooledElements);
+        byte[] next = pool.Rent(3_000_000);
+        Assert.NotSame(large, next);
+        pool.Return(next);
+        Assert.Equal(next.Length, pool.PooledElements);
+    }
+
+    [Fact]
     public void WhatWasMadeBeforeAReleaseDoesNotRefillThePool()
     {
         var canvas = new Canvas(1000, 1000, PixelFormat.Rgba8);

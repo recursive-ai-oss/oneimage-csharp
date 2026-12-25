@@ -215,7 +215,7 @@ public static class ImageEngine
     /// </summary>
     /// <remarks>
     /// <para>
-    /// It lets go of the pooled tile and scratch buffers, the cache of computed tiles (whatever
+    /// It lets go of the pooled tile and scratch buffers (large and small), the cache of computed tiles (whatever
     /// <see cref="CacheBudgetBytes"/> says, which stays as set), the buffers, tables and coders that threads keep between calls,
     /// cached color transforms and resampling weights, cached SVG filter output and the fonts loaded through
     /// <c>SystemFonts.Installed</c>.
@@ -223,8 +223,8 @@ public static class ImageEngine
     /// <para>
     /// It does not touch what belongs to an object the caller still holds: canvases, loaded images and the pixels decoded for
     /// them (see <see cref="Image.ReleaseDecodedPixels"/>), documents, font collections. Small tables built once per process stay.
-    /// Buffers in .NET's shared <see cref="System.Buffers.ArrayPool{T}"/> cannot be emptied from outside; the runtime trims
-    /// that pool itself during garbage collections when memory is short. Caches private to other libraries are not covered.
+    /// Smaller arrays (up to 65,536 elements) that the library rents from .NET's shared <see cref="System.Buffers.ArrayPool{T}"/>
+    /// stay there: that pool cannot be emptied from outside, and the runtime trims it itself during garbage collections. Caches private to other libraries are not covered.
     /// </para>
     /// <para>
     /// Safe to call from any thread at any time, also while images are being processed: buffers in use stay valid, results do

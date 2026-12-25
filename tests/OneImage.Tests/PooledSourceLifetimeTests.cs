@@ -43,7 +43,7 @@ public sealed class PooledSourceLifetimeTests
         var taken = new List<byte[]>();
         for (int i = 0; i < 12; i++)
         {
-            byte[] b = ArrayPool<byte>.Shared.Rent(data.Length + 1);
+            byte[] b = Pools<byte>.Pool.Rent(data.Length + 1);
             b.AsSpan().Fill(0xA5);
             taken.Add(b);
         }
@@ -57,7 +57,7 @@ public sealed class PooledSourceLifetimeTests
 
         foreach (byte[] b in taken)
         {
-            ArrayPool<byte>.Shared.Return(b);
+            Pools<byte>.Pool.Return(b);
         }
 
         GC.KeepAlive(streams);
