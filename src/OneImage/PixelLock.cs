@@ -18,6 +18,7 @@ public sealed class PixelLock<T> : IDisposable
     private readonly Tile? _tile;
     private readonly int _tileOffsetBytes;
     private T[]? _staging;
+    private bool _ended;
 
     internal PixelLock(Canvas canvas, ImageRect rect, LockAccess access, Tile? tile, int tileOffsetBytes, T[]? staging)
     {
@@ -65,6 +66,12 @@ public sealed class PixelLock<T> : IDisposable
         T[]? staging = _staging;
         if (staging == null)
         {
+            if (_tile != null && _access != LockAccess.Read && !_ended)
+            {
+                _ended = true;
+                _canvas.EndWriteLock();
+            }
+
             return;
         }
 

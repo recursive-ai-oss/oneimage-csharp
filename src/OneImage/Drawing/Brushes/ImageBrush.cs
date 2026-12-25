@@ -65,8 +65,22 @@ internal sealed class ImageBrush : Brush
             throw new ArgumentException("The transform must be finite and invertible.", nameof(transform));
         }
 
-        _pixels = new Pixels(_node, r, pooled);
+        _pixels = new Pixels(_node, r, pooled, (_node as CanvasViewNode)?.State);
     }
+
+    // The copy one fill makes of a brush over a canvas view: the same placement, pixels in pooled memory.
+    private ImageBrush(ImageBrush other)
+    {
+        (_source, _node, _region, _ox, _oy, _tile, _sampling, _transform, _inverse) =
+            (other._source, other._node, other._region, other._ox, other._oy, other._tile, other._sampling, other._transform, other._inverse);
+        _pixels = new Pixels(_node, _region, pooled: true, view: null);
+    }
+
+    internal bool ReadsView => _node is CanvasViewNode;
+
+    internal ImageBrush Borrow() => new(this);
+
+    internal void Load() => _pixels.Get();
 
     /// <summary>
     /// For a brush made with <c>pooled: true</c> that is used for one fill and then dropped: gives the pixel copy back to the shared array
@@ -77,7 +91,7 @@ internal sealed class ImageBrush : Brush
     internal override Node[] Sources => [_node];
 
     /// <summary>The region's pixels as 8-bit straight RGBA, read once on first use.</summary>
-    private sealed class Pixels(Node node, ImageRect region, bool pooled)
+    private sealed class Pixels(Node node, ImageRect region, bool pooled, CanvasViewState? view)
     {
         private byte[]? _data;
 
@@ -98,6 +112,8 @@ internal sealed class ImageBrush : Brush
 
         public byte[] Get()
         {
+            // What was read from a canvas view is no newer than the view: it goes stale with it.
+            view?.ThrowIfStale();
             byte[]? d = Volatile.Read(ref _data);
             if (d != null)
             {

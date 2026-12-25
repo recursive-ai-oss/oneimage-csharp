@@ -339,6 +339,14 @@ canvas[0, 0] = new Rgba32(0, 255, 0, 255);            // the snapshot does not c
 - A canvas has one writer. Hand `Snapshot()` images to other threads. Snapshots share tiles and a tile is copied only when the canvas next writes it, so keeping many snapshots for undo is cheap.
 - A canvas holds a single frame. `ToCanvas()` uses frame 0.
 
+To composite or encode a canvas that you dispose or redraw right after, `canvas.AsImage()` gives a view of it instead of a `Snapshot()`: no tiles are copied or held back, so `Dispose()` returns them to the pool at once. The view is valid only until the canvas is next written to or disposed; from then on reading it, or anything not yet computed from it, throws `ImageOperationException`, also when the write happens on another thread during the read. It never shows later or foreign pixels.
+
+```csharp
+target.Fill(Brush.FromImage(layer.AsImage(), ImageSampling.Nearest, null, x, y, null, false),
+    Path.Rectangle(x, y, layer.Width, layer.Height), opacity: 0.5f);
+layer.Dispose();                                  // the tiles are free for the next layer
+```
+
 ## Metadata
 
 `Image.Metadata` carries `IccProfile`, `Exif`, `Xmp` and `Iptc` as raw blobs, plus `Orientation` (1–8).

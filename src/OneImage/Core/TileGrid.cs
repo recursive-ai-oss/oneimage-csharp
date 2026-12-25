@@ -74,7 +74,7 @@ internal sealed class TileGrid
 }
 
 /// <summary>Reads the pixels of a <see cref="TileGrid"/> as a graph source. Tiles are already stored, so nothing is cached.</summary>
-internal sealed class GridSourceNode : Node
+internal class GridSourceNode : Node
 {
     private readonly TileGrid _grid;
 
@@ -87,6 +87,8 @@ internal sealed class GridSourceNode : Node
     public override bool Cacheable => false;
 
     public override bool DirectStorage => _grid.Backing == null;
+
+    protected TileGrid Grid => _grid;
 
     protected override Tile ComputeTile(int tx, int ty, RenderContext context)
     {

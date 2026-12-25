@@ -124,6 +124,10 @@ public sealed partial class Canvas
             return;
         }
 
+        // A brush over a view keeps no copy of its own: this fill reads the view into pooled memory and gives that back.
+        ImageBrush? borrowed = brush is ImageBrush { ReadsView: true } viewBrush ? viewBrush.Borrow() : null;
+        brush = borrowed ?? brush;
+
         FillPlan plan;
         if (linear8)
         {
@@ -152,6 +156,12 @@ public sealed partial class Canvas
             }
         }
 
+        // Read here, on the caller's thread and before painting: a view that is stale by now is reported as itself.
+        if (touched.Count > 0)
+        {
+            borrowed?.Load();
+        }
+
         int degree = ImageEngine.ResolveDegree(0);
         if (degree <= 1 || touched.Count < 4)
         {
@@ -165,6 +175,7 @@ public sealed partial class Canvas
             PaintTilesInParallel(touched, degree, raster, clip, plan, s, cancel);
         }
 
+        borrowed?.Release();
         touched.Clear();
         kept.Value = touched;
     }
@@ -183,6 +194,7 @@ public sealed partial class Canvas
     /// </summary>
     private void FillLinear(Brush brush, Path path, FillSettings s, Raster raster, Raster? clip)
     {
+        InvalidateViews();
         bool exclusive = !_grid.Shared;
         TileGrid readGrid = exclusive ? _grid.Clone() : _grid;
         if (!exclusive)

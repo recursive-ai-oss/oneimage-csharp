@@ -31,6 +31,7 @@ public sealed partial class Canvas
         // Without an outside snapshot nothing else can see the tiles, so the work reads a private copy of the tile table instead of
         // calling Snapshot(): the canvas keeps owning its tiles, writes swap in fresh pooled tiles, and the replaced ones go back
         // to the pool afterwards. With an outside snapshot the tiles belong to it and the ordinary copy-on-write path applies.
+        InvalidateViews();
         bool exclusive = !_grid.Shared;
         TileGrid readGrid = exclusive ? _grid.Clone() : _grid;
         if (!exclusive)

@@ -29,6 +29,9 @@ public sealed partial class Canvas : IDisposable
     private object _token = new();
     private ITileStore? _store;
     private bool _disposed;
+    private CanvasViewState? _view;
+    private bool _viewed;
+    private int _openWriteLocks;
     private List<WeakReference<TileGrid>>? _retired;
 
     /// <summary>Creates an empty (all-zero) canvas.</summary>
@@ -129,6 +132,56 @@ public sealed partial class Canvas : IDisposable
     internal Image View() => Image.FromNode(new GridSourceNode(_grid));
 
     /// <summary>
+    /// Returns the canvas as an image without copying it and without giving up its tiles: a view, to read before the canvas
+    /// changes again. Use it to composite or encode a layer that is disposed or redrawn right after; unlike after
+    /// <see cref="Snapshot"/>, <see cref="Dispose"/> then returns the tiles to the pool at once and writing copies nothing.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The view is valid until the canvas is next written to (drawing, filling, <c>CopyFrom</c>, setting a pixel, taking or
+    /// releasing a write lock) or disposed. From then on, reading it throws <see cref="ImageOperationException"/>; it never gives
+    /// pixels of a later state or of another picture, also when the write happens on another thread in the middle of a read.
+    /// Take a new view after writing, or a <see cref="Snapshot"/> for pixels that must last.
+    /// </para>
+    /// <para>
+    /// Images made from the view (resized, composited, a brush, <see cref="Image.ToCanvas"/>) read it when their own pixels are
+    /// computed, so the same rule holds for them: compute them before writing to the canvas. A later read of such an image
+    /// either throws or returns pixels already computed from the canvas as it was. A canvas cannot be painted with its own view.
+    /// </para>
+    /// <para>The view may be read from several threads at once. Taking it follows the canvas's single-writer rule.</para>
+    /// </remarks>
+    /// <returns>The view.</returns>
+    /// <exception cref="ObjectDisposedException">The canvas is disposed.</exception>
+    /// <exception cref="InvalidOperationException">A write lock on the canvas is still open.</exception>
+    public Image AsImage()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_openWriteLocks > 0)
+        {
+            throw new InvalidOperationException("Dispose the canvas's write locks before taking a view of it.");
+        }
+
+        _viewed = true;
+        return Image.FromNode(new CanvasViewNode(_grid, _view ??= new CanvasViewState()));
+    }
+
+    // Comes before anything a view can see changes.
+    private void InvalidateViews()
+    {
+        if (_view is { } view)
+        {
+            view.Invalidate();
+            _view = null;
+        }
+    }
+
+    internal void EndWriteLock()
+    {
+        _openWriteLocks--;
+        InvalidateViews();
+    }
+
+    /// <summary>
     /// Locks a rectangle for typed row access. Inside one tile the rows are the tile's memory; across tiles the rows live in a
     /// staging buffer that is copied back on <see cref="PixelLock{T}.Dispose"/> for write access. <typeparamref name="T"/> must match the canvas format exactly.
     /// </summary>
@@ -149,6 +202,11 @@ public sealed partial class Canvas : IDisposable
                 $"This canvas is {Format}, so Lock<T> needs {MatchingPixelType(Format)}, not {typeof(T).Name} ({T.Format}). "
                 + "Lock never converts; to read in another pixel type use CopyTo<T> on the canvas or Image.ToArray<T>() on a Snapshot().",
                 nameof(T));
+        }
+
+        if (access != LockAccess.Read)
+        {
+            InvalidateViews();
         }
 
         int bpp = Format.BytesPerPixel;
@@ -173,6 +231,11 @@ public sealed partial class Canvas : IDisposable
             if (tile != null)
             {
                 int offset = (((rect.Y & (Tile.Size - 1)) << Tile.Shift) + (rect.X & (Tile.Size - 1))) * bpp;
+                if (access != LockAccess.Read)
+                {
+                    _openWriteLocks++;
+                }
+
                 return new PixelLock<T>(this, rect, access, tile, offset, null);
             }
         }
@@ -266,6 +329,7 @@ public sealed partial class Canvas : IDisposable
         }
 
         _disposed = true;
+        InvalidateViews();
         if (_grid.Shared)
         {
             // A shared table belongs to its snapshots; its finalizer returns the tiles when the last one is gone.
@@ -344,6 +408,7 @@ public sealed partial class Canvas : IDisposable
     /// <summary>Returns a tile this canvas may mutate: the existing one if owned, else a copy (or a fresh zeroed tile).</summary>
     private Tile WritableTile(int tx, int ty, bool willOverwriteAll)
     {
+        InvalidateViews();
         if (_grid.Shared)
         {
             CloneSharedGrid();
@@ -351,7 +416,8 @@ public sealed partial class Canvas : IDisposable
 
         int idx = (ty * _grid.TilesX) + tx;
         Tile? t = _grid.Tiles[idx];
-        if (t != null && ReferenceEquals(t.Owner, _token))
+        // A reader of a view that is now stale may still hold the tile: it gets a copy to keep, the canvas writes into the other.
+        if (t != null && ReferenceEquals(t.Owner, _token) && (!_viewed || t.RefCount == 1))
         {
             return t;
         }
