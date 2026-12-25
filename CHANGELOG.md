@@ -4,7 +4,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-## [1.15.0] - 2026-12-24
+## [1.15.0] - 2026-12-25
 
 ### Security
 

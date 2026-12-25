@@ -11,6 +11,7 @@ namespace OneImage.Tests.Drawing;
 /// into a union costs far more than the number of contours (a crossing for most pairs of neighbors, and many more rounds of
 /// splitting), so past a size the outline is left unmerged and the rasterizer takes the union per sub-scanline.
 /// </summary>
+[Collection(MemoryMeasurement.Name)]
 public class StrokeUnionTests
 {
     private static readonly Rgba32 White = new(255, 255, 255, 255);
