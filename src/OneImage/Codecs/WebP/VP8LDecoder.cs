@@ -821,7 +821,8 @@ internal sealed class VP8LDecoder : IDisposable
         private readonly uint[][] _buf = new uint[Slots][];
         private readonly int[] _start = new int[Slots];
         private readonly int[] _count = new int[Slots];
-        private readonly SemaphoreSlim _free = new(Slots, Slots);
+        // No maximum: the worker's failure path releases more than are taken, to wake the decoding thread whatever it holds.
+        private readonly SemaphoreSlim _free = new(Slots);
         private readonly SemaphoreSlim _filled = new(0);
         private readonly CancellationTokenSource _stop;
         private readonly Task _task;

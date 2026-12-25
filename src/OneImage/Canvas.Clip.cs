@@ -85,7 +85,16 @@ public sealed partial class Canvas
             }
             else
             {
-                Parallel.For(0, touched.Count, new ParallelOptions { MaxDegreeOfParallelism = degree }, i => CopyClipped(node, context, touched[i].Tx, touched[i].Ty, touched[i].Tile));
+                try
+                {
+                    Parallel.For(0, touched.Count, new ParallelOptions { MaxDegreeOfParallelism = degree }, i => CopyClipped(node, context, touched[i].Tx, touched[i].Ty, touched[i].Tile));
+                }
+                catch (AggregateException ex) when (ex.InnerExceptions.Count > 0)
+                {
+                    // The clipped operations can read an image on a worker: surface its error, not the wrapper.
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerExceptions[0]).Throw();
+                    throw;
+                }
             }
 
             done = true;

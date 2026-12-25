@@ -183,8 +183,19 @@ public sealed partial class Canvas
     private static ThreadSlot<List<(int Tx, int Ty, Tile Tile)>>? t_touched;
 
     // Kept apart so a fill that stays on one thread does not allocate the closure the parallel loop needs.
-    private void PaintTilesInParallel(List<(int Tx, int Ty, Tile Tile)> touched, int degree, Raster raster, Raster? clip, FillPlan plan, FillSettings s, CancellationToken cancel) =>
-        Parallel.For(0, touched.Count, new ParallelOptions { MaxDegreeOfParallelism = degree, CancellationToken = cancel }, i => PaintTile(raster, clip, plan, s, touched[i].Tx, touched[i].Ty, touched[i].Tile, cancel));
+    private void PaintTilesInParallel(List<(int Tx, int Ty, Tile Tile)> touched, int degree, Raster raster, Raster? clip, FillPlan plan, FillSettings s, CancellationToken cancel)
+    {
+        try
+        {
+            Parallel.For(0, touched.Count, new ParallelOptions { MaxDegreeOfParallelism = degree, CancellationToken = cancel }, i => PaintTile(raster, clip, plan, s, touched[i].Tx, touched[i].Ty, touched[i].Tile, cancel));
+        }
+        catch (AggregateException ex) when (ex.InnerExceptions.Count > 0)
+        {
+            // A brush that reads an image can fail on a worker: surface its error (format, limit), not the wrapper.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerExceptions[0]).Throw();
+            throw;
+        }
+    }
 
     /// <summary>
     /// Linear light converts through the image pipeline; the tiles it produces replace the touched ones. Without an outside snapshot
