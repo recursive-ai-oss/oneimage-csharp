@@ -66,3 +66,57 @@ public class FillReuseTests
         return b.Build();
     }
 }
+
+/// <summary>A fill on a canvas makes no objects of its own, whatever it has to work out first, and canvases on several threads do not meet.</summary>
+[Collection(MemoryMeasurement.Name)]
+public class FillAllocationTests
+{
+    private static readonly Brush Ink = Brush.Solid(new Rgba32(20, 60, 200, 255));
+    private static readonly Path Glyph = Path.Ellipse(20, 20, 9, 14);
+
+    // Solid fills through each way a plan is filled in: the fast loops, a replacing composition and linear light.
+    private static void Draw(Canvas canvas)
+    {
+        canvas.Fill(Ink, Glyph);
+        canvas.Fill(Ink, Glyph, opacity: 0.5f, composition: AlphaComposition.Src);
+        canvas.Fill(Ink, Glyph, blend: BlendMode.Multiply);
+        canvas.Fill(Ink, Glyph, linear: true);
+    }
+
+    [Fact]
+    public void RepeatedFillsAllocateNothing()
+    {
+        using var canvas = new Canvas(100, 100, PixelFormat.Rgba8);
+        for (int i = 0; i < 40; i++)
+        {
+            Draw(canvas);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 50; i++)
+        {
+            Draw(canvas);
+        }
+
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(allocated < 200 * 32, $"{allocated} bytes for 200 fills");
+    }
+
+    [Fact]
+    public void CanvasesOnSeveralThreadsPaintTheSamePixels()
+    {
+        static Rgba32[] Painted()
+        {
+            using var canvas = new Canvas(100, 100, PixelFormat.Rgba8);
+            for (int i = 0; i < 20; i++)
+            {
+                Draw(canvas);
+            }
+
+            return canvas.Snapshot().ToArray<Rgba32>();
+        }
+
+        Rgba32[] expected = Painted();
+        Parallel.For(0, 64, _ => Assert.Equal(expected, Painted()));
+    }
+}

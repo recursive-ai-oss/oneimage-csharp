@@ -131,8 +131,7 @@ public sealed partial class Canvas
         FillPlan plan;
         if (linear8)
         {
-            float[]? solid = brush.TryGetSolid(out Rgba32 c) ? FillPlan.LinearSolid8(c, Format) : null;
-            plan = FillPlan.CreateLinear8(Format, solid != null ? brush : brush.Linearized(ColorMap.Default(Format.Model)), s, solid);
+            plan = FillPlan.CreateLinear8(Format, brush.TryGetSolid(out _) ? brush : brush.Linearized(ColorMap.Default(Format.Model)), s);
         }
         else
         {
@@ -268,7 +267,7 @@ public sealed partial class Canvas
         }
     }
 
-    private void PaintTile(Raster raster, Raster? clip, FillPlan plan, FillSettings s, int tx, int ty, Tile tile, CancellationToken cancel)
+    private void PaintTile(Raster raster, Raster? clip, in FillPlan plan, FillSettings s, int tx, int ty, Tile tile, CancellationToken cancel)
     {
         int x = tx << Tile.Shift, y = ty << Tile.Shift;
         int tw = Math.Min(Tile.Size, Width - x), th = Math.Min(Tile.Size, Height - y);

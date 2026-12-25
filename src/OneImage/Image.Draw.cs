@@ -195,9 +195,8 @@ public sealed partial class Image
         if (UsesLinear8)
         {
             // 8-bit data in the default space: the plan decodes and encodes just the covered pixels, so no tile is converted whole.
-            float[]? solid8 = brush.TryGetSolid(out Rgba32 c8) ? FillPlan.LinearSolid8(c8, Format) : null;
-            Brush brush8 = solid8 != null ? brush : brush.Linearized(ColorMap.Default(Format.Model));
-            FillPlan plan8 = FillPlan.CreateLinear8(Format, brush8, s, solid8);
+            Brush brush8 = brush.TryGetSolid(out _) ? brush : brush.Linearized(ColorMap.Default(Format.Model));
+            FillPlan plan8 = FillPlan.CreateLinear8(Format, brush8, s);
             for (int i = 0; i < nodes.Length; i++)
             {
                 Node n = _frames[i].Node;

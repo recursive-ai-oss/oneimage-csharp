@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using OneImage.Kernels;
 
 namespace OneImage.Drawing;
@@ -69,8 +70,26 @@ internal readonly record struct FillSettings(
 }
 
 /// <summary>Everything a tile needs to paint a fill: the target format, the color source and how to combine it with the pixels.</summary>
-internal sealed class FillPlan
+// A value, so that a fill on a canvas allocates nothing for its plan; pass it by reference.
+internal readonly struct FillPlan
 {
+    // The most channels a working pixel has and the most bytes a stored one has (four 32-bit floats).
+    [InlineArray(4)]
+    private struct Channels
+    {
+        private float _first;
+    }
+
+    [InlineArray(16)]
+    private struct PixelBytes
+    {
+        private byte _first;
+    }
+
+    private readonly Channels _solid; // the color in the working format, when the brush is solid
+    private readonly PixelBytes _replace; // what a fully covered pixel becomes, when that does not depend on the backdrop
+    private readonly bool _hasReplace;
+
     private enum Fast
     {
         None,
@@ -92,6 +111,7 @@ internal sealed class FillPlan
 
     private FillPlan(PixelFormat format, Brush brush, FillSettings s, float[]? solidWork, bool linear8)
     {
+        this = default;
         Format = format;
         _lin8 = linear8;
         _surface = new PixelFormat(format.Model, SampleType.F32, format.Alpha);
@@ -102,20 +122,26 @@ internal sealed class FillPlan
         if (!Solid)
         {
             _opaqueReplace = s.Blend == BlendMode.Normal && s.Composition == AlphaComposition.SrcOver && s.Opacity >= 1f;
-            SolidWork = [];
             return;
         }
 
         int ch = Work.ChannelCount;
-        if (solidWork == null)
+        Span<float> solid = ((Span<float>)_solid)[..ch];
+        if (solidWork != null)
         {
-            solidWork = new float[ch];
+            solidWork.CopyTo(solid);
+        }
+        else if (linear8)
+        {
+            LinearSolid8(color, format, solid);
+        }
+        else
+        {
             Span<byte> px = [color.R, color.G, color.B, color.A];
-            ConvertKernel.ConvertRow(px, PixelFormat.Rgba8, SpanCast.AsBytes(solidWork.AsSpan()), Work, 1);
+            ConvertKernel.ConvertRow(px, PixelFormat.Rgba8, SpanCast.AsBytes(solid), Work, 1);
         }
 
-        SolidWork = solidWork;
-        float alpha = solidWork[ch - 1] * s.Opacity;
+        float alpha = solid[ch - 1] * s.Opacity;
         bool normalOver = s.Blend == BlendMode.Normal && s.Composition == AlphaComposition.SrcOver;
         if (normalOver && !s.Linear && s.Arithmetic == SrcOverArithmetic.Shift && format == PixelFormat.Rgba8)
         {
@@ -148,36 +174,40 @@ internal sealed class FillPlan
         _alpha255 = color.A * s.Opacity;
 
         // A fully covered pixel's result does not depend on the backdrop for these combinations, so it can be written directly.
-        float[]? full = null;
+        Span<float> full = stackalloc float[4];
+        full = full[..ch];
+        full.Clear();
         if (s.Composition == AlphaComposition.Clear)
         {
-            full = new float[ch];
+            _hasReplace = true;
         }
         else if (s.Blend == BlendMode.Normal && s.Composition == AlphaComposition.Src)
         {
-            full = new float[ch];
+            _hasReplace = true;
             for (int i = 0; i < ch; i++)
             {
-                full[i] = solidWork[i] * s.Opacity;
+                full[i] = solid[i] * s.Opacity;
             }
         }
         else if (normalOver && alpha >= 1f)
         {
-            full = solidWork;
+            _hasReplace = true;
+            solid.CopyTo(full);
         }
 
-        if (full != null)
+        if (_hasReplace)
         {
-            Replace = new byte[format.BytesPerPixel];
+            Span<byte> replace = ((Span<byte>)_replace)[..format.BytesPerPixel];
             if (_lin8)
             {
-                var px = new byte[_surface.BytesPerPixel];
-                ConvertKernel.ConvertRow(SpanCast.AsBytes(full.AsSpan()), Work, px, _surface, 1);
-                EncodeStorage(px, Replace, 1);
+                Span<byte> px = stackalloc byte[16];
+                px = px[.._surface.BytesPerPixel];
+                ConvertKernel.ConvertRow(SpanCast.AsBytes(full), Work, px, _surface, 1);
+                EncodeStorage(px, replace, 1);
             }
             else
             {
-                ConvertKernel.ConvertRow(SpanCast.AsBytes(full.AsSpan()), Work, Replace, format, 1);
+                ConvertKernel.ConvertRow(SpanCast.AsBytes(full), Work, replace, format, 1);
             }
         }
     }
@@ -192,12 +222,7 @@ internal sealed class FillPlan
 
     public bool Solid { get; }
 
-    /// <summary>The brush color as premultiplied working-format floats (alpha not yet scaled by opacity); empty for non-solid brushes.</summary>
-    public float[] SolidWork { get; }
-
-    /// <summary>The bytes of a fully covered pixel when they do not depend on the backdrop; otherwise null.</summary>
-    public byte[]? Replace { get; }
-
+    /// <summary>The plan of a fill; <paramref name="solidWork"/> overrides the working-format color of a solid brush.</summary>
     public static FillPlan Create(PixelFormat format, Brush brush, FillSettings settings, float[]? solidWork = null)
     {
         return new FillPlan(format, brush, settings, solidWork, false);
@@ -210,15 +235,13 @@ internal sealed class FillPlan
     public static bool CanBlendLinear8(PixelFormat format) =>
         format.Sample == SampleType.U8 && format.Alpha != AlphaMode.Premultiplied && format.Model is ColorModel.Rgb or ColorModel.Gray;
 
-    /// <summary>The plan of a linear-light fill on 8-bit storage (see <see cref="CanBlendLinear8"/>); <paramref name="solidWork"/> is the linear solid color for solid brushes.</summary>
-    public static FillPlan CreateLinear8(PixelFormat format, Brush brush, FillSettings settings, float[]? solidWork) =>
-        new FillPlan(format, brush, settings, solidWork, true);
+    /// <summary>The plan of a linear-light fill on 8-bit storage (see <see cref="CanBlendLinear8"/>); a solid brush's color is linearized here, so only other brushes need wrapping.</summary>
+    public static FillPlan CreateLinear8(PixelFormat format, Brush brush, FillSettings settings) =>
+        new FillPlan(format, brush, settings, null, true);
 
     /// <summary>The linear, premultiplied working-format color of an sRGB-encoded solid color, as the profile conversion of a one-pixel image gives it.</summary>
-    public static float[] LinearSolid8(Rgba32 color, PixelFormat format)
+    private static void LinearSolid8(Rgba32 color, PixelFormat format, Span<float> v)
     {
-        var work = new PixelFormat(format.Model, SampleType.F32, AlphaMode.Premultiplied);
-        var v = new float[work.ChannelCount];
         float a = color.A / 255f;
         if (format.Model == ColorModel.Gray)
         {
@@ -236,7 +259,6 @@ internal sealed class FillPlan
         }
 
         v[^1] = a;
-        return v;
     }
 
     private void EncodeStorage(ReadOnlySpan<byte> surface, Span<byte> storage, int n) =>
@@ -394,6 +416,7 @@ internal sealed class FillPlan
     private void PaintGeneral(Span<byte> row, ReadOnlySpan<float> cov, int a, int b, int originX, int y, RasterScratch s)
     {
         int bpp = Format.BytesPerPixel;
+        ReadOnlySpan<byte> replace = ((ReadOnlySpan<byte>)_replace)[..bpp];
         int x = a;
         while (x < b)
         {
@@ -403,7 +426,7 @@ internal sealed class FillPlan
                 continue;
             }
 
-            if (Replace != null && cov[x] >= 1f)
+            if (_hasReplace && cov[x] >= 1f)
             {
                 int e = x;
                 while (e < b && cov[e] >= 1f)
@@ -413,13 +436,13 @@ internal sealed class FillPlan
 
                 if (bpp == 4)
                 {
-                    SpanCast.As<uint>(row.Slice(x * 4, (e - x) * 4)).Fill(BitConverter.ToUInt32(Replace));
+                    SpanCast.As<uint>(row.Slice(x * 4, (e - x) * 4)).Fill(BitConverter.ToUInt32(replace));
                 }
                 else
                 {
                     for (int i = x; i < e; i++)
                     {
-                        Replace.CopyTo(row.Slice(i * bpp, bpp));
+                        replace.CopyTo(row.Slice(i * bpp, bpp));
                     }
                 }
 
@@ -428,7 +451,7 @@ internal sealed class FillPlan
             }
 
             int end = x + 1;
-            while (end < b && cov[end] > 0f && (Replace == null || cov[end] < 1f))
+            while (end < b && cov[end] > 0f && (!_hasReplace || cov[end] < 1f))
             {
                 end++;
             }
@@ -507,9 +530,10 @@ internal sealed class FillPlan
         ConvertKernel.ConvertRow(pixels, fmt, SpanCast.AsBytes(back), Work, n);
         if (Solid)
         {
+            ReadOnlySpan<float> solid = ((ReadOnlySpan<float>)_solid)[..ch];
             for (int i = 0; i < n; i++)
             {
-                SolidWork.CopyTo(over.Slice(i * ch, ch));
+                solid.CopyTo(over.Slice(i * ch, ch));
             }
         }
         else
