@@ -107,6 +107,29 @@ public class ReleaseCachedMemoryTests
     }
 
     [Fact]
+    public void LargeArraysNobodyNeedsGoAfterAWhile()
+    {
+        var pool = new ReleasablePool<byte>(64 << 20); // a pool of its own: collections look at it too, but within the interval
+        long start = Environment.TickCount64;
+        byte[][] large = [.. Enumerable.Range(0, 4).Select(_ => pool.Rent(1 << 20))];
+        foreach (byte[] array in large)
+        {
+            pool.Return(array);
+        }
+
+        pool.Age(start + 1000); // too soon to look
+        pool.Age(start + 40_000); // the first look: they came back since the pool was made
+        Assert.Equal(4 << 20, pool.PooledElements);
+
+        pool.Return(pool.Rent(1 << 20)); // one of them is still in use
+        pool.Age(start + 80_000);
+        Assert.Equal(1 << 20, pool.PooledElements);
+
+        pool.Age(start + 120_000);
+        Assert.Equal(0, pool.PooledElements);
+    }
+
+    [Fact]
     public void WhatWasMadeBeforeAReleaseDoesNotRefillThePool()
     {
         var canvas = new Canvas(1000, 1000, PixelFormat.Rgba8);

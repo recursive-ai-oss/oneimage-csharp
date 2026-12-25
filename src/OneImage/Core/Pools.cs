@@ -15,7 +15,8 @@ internal static class Pools<T>
 /// <summary>
 /// Arrays of up to <see cref="SharedLength"/> elements come from the shared pool. Larger ones are kept here, because what the shared
 /// pool holds cannot be let go of from outside, and after decoding large pictures that is a lot of memory. These are dropped by
-/// <see cref="ImageEngine.ReleaseCachedMemory"/>, and after a collection that finds the machine short of memory.
+/// <see cref="ImageEngine.ReleaseCachedMemory"/>, after a collection that finds the machine short of memory, and, like the shared
+/// pool's, once they have gone unused for a while: collections look at them, no timer does.
 /// </summary>
 /// <typeparam name="T">The element type.</typeparam>
 internal sealed class ReleasablePool<T> : ArrayPool<T>
@@ -24,9 +25,15 @@ internal sealed class ReleasablePool<T> : ArrayPool<T>
     private const int MinShift = 17;
     private const int MaxShift = 27;
 
+    /// <summary>An array nobody has needed for this long (and at most twice as long) goes at the next collection that looks.</summary>
+    public const long IdleMilliseconds = 30_000;
+
     private readonly System.Collections.Concurrent.ConcurrentQueue<T[]>[] _queues = new System.Collections.Concurrent.ConcurrentQueue<T[]>[MaxShift - MinShift + 1];
     private readonly long _maxPooledElements;
     private long _pooledElements;
+    private readonly int[] _count = new int[MaxShift - MinShift + 1];
+    private readonly int[] _unused = new int[MaxShift - MinShift + 1]; // the fewest idle since the last look: nobody needed those
+    private long _lookedAt = Environment.TickCount64;
 
     public ReleasablePool(long maxPooledElements)
     {
@@ -37,7 +44,7 @@ internal sealed class ReleasablePool<T> : ArrayPool<T>
         }
 
         CachedMemory.Register(Trim);
-        _ = new PressureTrim(this);
+        _ = new Collected(this);
     }
 
     /// <summary>Gets the elements held idle here (diagnostics).</summary>
@@ -59,6 +66,12 @@ internal sealed class ReleasablePool<T> : ArrayPool<T>
         if (_queues[shift - MinShift].TryDequeue(out T[]? pooled))
         {
             Interlocked.Add(ref _pooledElements, -pooled.Length);
+            int left = Interlocked.Decrement(ref _count[shift - MinShift]);
+            if (left < Volatile.Read(ref _unused[shift - MinShift]))
+            {
+                Volatile.Write(ref _unused[shift - MinShift], left);
+            }
+
             return pooled;
         }
 
@@ -91,29 +104,69 @@ internal sealed class ReleasablePool<T> : ArrayPool<T>
             Array.Clear(array);
         }
 
-        _queues[System.Numerics.BitOperations.Log2((uint)length) - MinShift].Enqueue(array);
+        int index = System.Numerics.BitOperations.Log2((uint)length) - MinShift;
+        _queues[index].Enqueue(array);
+        Interlocked.Increment(ref _count[index]);
+    }
+
+    /// <summary>
+    /// Drops the arrays that stayed idle since the previous look, if that was long enough ago. Returns and rentals running at the
+    /// same time can only make it keep or drop an array more than it should, which costs memory or an allocation, nothing else.
+    /// </summary>
+    /// <param name="now">The time, as <see cref="Environment.TickCount64"/> counts it.</param>
+    public void Age(long now)
+    {
+        long last = Volatile.Read(ref _lookedAt);
+        if (now - last < IdleMilliseconds || Interlocked.CompareExchange(ref _lookedAt, now, last) != last)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _queues.Length; i++)
+        {
+            for (int n = Volatile.Read(ref _unused[i]); n > 0 && Drop(i); n--)
+            {
+            }
+
+            Volatile.Write(ref _unused[i], Volatile.Read(ref _count[i]));
+        }
     }
 
     public void Trim()
     {
-        foreach (var queue in _queues)
+        for (int i = 0; i < _queues.Length; i++)
         {
-            while (queue.TryDequeue(out T[]? idle))
+            while (Drop(i))
             {
-                Interlocked.Add(ref _pooledElements, -idle.Length);
             }
         }
     }
 
-    // Unreachable from the start, so its finalizer runs after a collection, and again after each later one of its generation.
-    private sealed class PressureTrim(ReleasablePool<T> pool)
+    private bool Drop(int index)
     {
-        ~PressureTrim()
+        if (!_queues[index].TryDequeue(out T[]? idle))
+        {
+            return false;
+        }
+
+        Interlocked.Add(ref _pooledElements, -idle.Length);
+        Interlocked.Decrement(ref _count[index]);
+        return true;
+    }
+
+    // Unreachable from the start, so its finalizer runs after a collection, and again after each later one of its generation.
+    private sealed class Collected(ReleasablePool<T> pool)
+    {
+        ~Collected()
         {
             GCMemoryInfo memory = GC.GetGCMemoryInfo();
             if (memory.MemoryLoadBytes >= memory.HighMemoryLoadThresholdBytes)
             {
                 pool.Trim();
+            }
+            else
+            {
+                pool.Age(Environment.TickCount64);
             }
 
             GC.ReRegisterForFinalize(this);
