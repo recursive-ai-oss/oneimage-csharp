@@ -21,6 +21,18 @@ internal static class FloatScratch
     /// <summary>Gets the bytes currently idle in the pool (diagnostics).</summary>
     public static long PooledBytes => Interlocked.Read(ref s_pooledBytes);
 
+    /// <summary>Lets go of every idle array.</summary>
+    public static void Trim()
+    {
+        foreach (var queue in s_queues)
+        {
+            while (queue.TryDequeue(out float[]? idle))
+            {
+                Interlocked.Add(ref s_pooledBytes, -(long)idle.Length * sizeof(float));
+            }
+        }
+    }
+
     public static float[] Rent(int length)
     {
         if (Override is { } over)

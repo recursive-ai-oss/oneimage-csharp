@@ -419,16 +419,17 @@ internal static class JpxTileDecoder
     {
         // One worker (flag, magnitude and data buffers) per thread, reused from block to block and tile to tile.
         [ThreadStatic]
-        private static BlockWorker? s_cached;
+        private static ThreadSlot<BlockWorker>? t_cached;
 
         public static BlockWorker Take()
         {
-            BlockWorker w = s_cached ?? new BlockWorker();
-            s_cached = null;
+            ThreadSlot<BlockWorker> slot = t_cached ??= CachedMemory.NewSlot<BlockWorker>();
+            BlockWorker w = slot.Value ?? new BlockWorker();
+            slot.Value = null;
             return w;
         }
 
-        public static void Release(BlockWorker w) => s_cached = w;
+        public static void Release(BlockWorker w) => (t_cached ??= CachedMemory.NewSlot<BlockWorker>()).Value = w;
 
         private readonly JpxBlockDecoder _decoder = new();
         private JpxSegment[] _segments = new JpxSegment[32];

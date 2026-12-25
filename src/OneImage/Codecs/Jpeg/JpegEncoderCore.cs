@@ -100,6 +100,13 @@ internal sealed class JpegEncodeSession : IDisposable
     private int _restartCounter;
     private int _restartIndex;
 
+    /// <summary>Lets go of the scratch and tables kept for the next encode.</summary>
+    public static void TrimPools()
+    {
+        RowScratch.Trim();
+        JpegTableSet.Trim();
+    }
+
     public JpegEncodeSession(ImageFrameReader frame, ImageMetadata meta, JpegEncoderOptions options, Stream dest, int degree, CancellationToken ct)
     {
         _dc = _tables.Dc;
@@ -492,6 +499,8 @@ internal sealed class JpegEncodeSession : IDisposable
     private sealed class RowScratch
     {
         private static readonly System.Collections.Concurrent.ConcurrentBag<RowScratch> s_pool = [];
+
+        public static void Trim() => s_pool.Clear();
 
         public byte[][] Full = [];
         public byte[][] Planes = [];
@@ -1654,6 +1663,8 @@ internal sealed class JpegEncodeSession : IDisposable
 internal sealed class JpegTableSet
 {
     private static readonly System.Collections.Concurrent.ConcurrentBag<JpegTableSet> s_pool = [];
+
+    public static void Trim() => s_pool.Clear();
 
     private int _returned;
 

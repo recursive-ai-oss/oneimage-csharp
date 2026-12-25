@@ -10,30 +10,27 @@ namespace OneImage.Compression;
 internal static class CodecCache
 {
     [ThreadStatic]
-    private static LzwDecoder? t_gifDecoder;
+    private static ThreadSlot<LzwDecoder>? t_gifDecoder;
 
     [ThreadStatic]
-    private static LzwDecoder? t_tiffDecoder;
+    private static ThreadSlot<LzwDecoder>? t_tiffDecoder;
 
     [ThreadStatic]
-    private static LzwEncoder? t_tiffEncoder;
+    private static ThreadSlot<LzwEncoder>? t_tiffEncoder;
 
     [ThreadStatic]
-    private static Inflater? t_inflater;
+    private static ThreadSlot<Inflater>? t_inflater;
 
     [ThreadStatic]
-    private static Deflater? t_deflater;
+    private static ThreadSlot<Deflater>? t_deflater;
 
     public static LzwDecoder RentLzwDecoder(LzwVariant variant, int minCodeSize, long maxOutputBytes, double maxExpansionRatio)
     {
-        LzwDecoder? d = variant == LzwVariant.Tiff ? t_tiffDecoder : t_gifDecoder;
-        if (variant == LzwVariant.Tiff)
+        ThreadSlot<LzwDecoder>? slot = variant == LzwVariant.Tiff ? t_tiffDecoder : t_gifDecoder;
+        LzwDecoder? d = slot?.Value;
+        if (slot is not null)
         {
-            t_tiffDecoder = null;
-        }
-        else
-        {
-            t_gifDecoder = null;
+            slot.Value = null;
         }
 
         if (d is null)
@@ -49,18 +46,23 @@ internal static class CodecCache
     {
         if (variant == LzwVariant.Tiff)
         {
-            t_tiffDecoder = d;
+            (t_tiffDecoder ??= CachedMemory.NewSlot<LzwDecoder>()).Value = d;
         }
         else
         {
-            t_gifDecoder = d;
+            (t_gifDecoder ??= CachedMemory.NewSlot<LzwDecoder>()).Value = d;
         }
     }
 
     public static LzwEncoder RentTiffLzwEncoder(IBufferWriter<byte> sink)
     {
-        LzwEncoder? e = t_tiffEncoder;
-        t_tiffEncoder = null;
+        ThreadSlot<LzwEncoder>? slot = t_tiffEncoder;
+        LzwEncoder? e = slot?.Value;
+        if (slot is not null)
+        {
+            slot.Value = null;
+        }
+
         if (e is null)
         {
             return new LzwEncoder(sink, LzwVariant.Tiff);
@@ -70,12 +72,17 @@ internal static class CodecCache
         return e;
     }
 
-    public static void Return(LzwEncoder e) => t_tiffEncoder = e;
+    public static void Return(LzwEncoder e) => (t_tiffEncoder ??= CachedMemory.NewSlot<LzwEncoder>()).Value = e;
 
     public static Inflater RentInflater(bool zlib, long maxOutputBytes, double maxExpansionRatio)
     {
-        Inflater? i = t_inflater;
-        t_inflater = null;
+        ThreadSlot<Inflater>? slot = t_inflater;
+        Inflater? i = slot?.Value;
+        if (slot is not null)
+        {
+            slot.Value = null;
+        }
+
         if (i is null)
         {
             return new Inflater(zlib, maxOutputBytes, maxExpansionRatio);
@@ -85,12 +92,17 @@ internal static class CodecCache
         return i;
     }
 
-    public static void Return(Inflater i) => t_inflater = i;
+    public static void Return(Inflater i) => (t_inflater ??= CachedMemory.NewSlot<Inflater>()).Value = i;
 
     public static Deflater RentDeflater(IBufferWriter<byte> sink, int level, bool zlib)
     {
-        Deflater? d = t_deflater;
-        t_deflater = null;
+        ThreadSlot<Deflater>? slot = t_deflater;
+        Deflater? d = slot?.Value;
+        if (slot is not null)
+        {
+            slot.Value = null;
+        }
+
         if (d is null)
         {
             return new Deflater(sink, level, zlib);
@@ -100,5 +112,5 @@ internal static class CodecCache
         return d;
     }
 
-    public static void Return(Deflater d) => t_deflater = d;
+    public static void Return(Deflater d) => (t_deflater ??= CachedMemory.NewSlot<Deflater>()).Value = d;
 }

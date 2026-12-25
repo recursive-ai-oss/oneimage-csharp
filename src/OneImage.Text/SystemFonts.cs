@@ -31,7 +31,7 @@ public sealed class SystemFontSet
 
     private readonly object _gate = new();
     private readonly string[] _directories;
-    private readonly FontCollection _loaded = new();
+    private FontCollection _loaded = new();
     private readonly HashSet<string> _loadedFiles = new(StringComparer.Ordinal);
 
     // Files parsed in full so far; the name scan never raises it.
@@ -43,6 +43,16 @@ public sealed class SystemFontSet
             {
                 return _loadedFiles.Count;
             }
+        }
+    }
+
+    // Forgets the fonts loaded so far (the index of names stays); fonts already handed out keep working.
+    internal void ReleaseLoadedFonts()
+    {
+        lock (_gate)
+        {
+            _loaded = new FontCollection();
+            _loadedFiles.Clear();
         }
     }
 
@@ -437,7 +447,12 @@ public sealed class SystemFontSet
 /// </summary>
 public static class SystemFonts
 {
-    private static readonly Lazy<SystemFontSet> Shared = new(() => new SystemFontSet());
+    private static readonly Lazy<SystemFontSet> Shared = new(() =>
+    {
+        var set = new SystemFontSet();
+        CachedMemory.Register(set.ReleaseLoadedFonts);
+        return set;
+    });
 
     /// <summary>Gets the process-wide collection over <see cref="SystemFontSet.GetStandardDirectories"/>.</summary>
     public static SystemFontSet Installed => Shared.Value;

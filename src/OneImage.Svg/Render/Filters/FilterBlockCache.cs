@@ -22,6 +22,29 @@ internal static class FilterBlockCache
     private static readonly LinkedList<Block> s_lru = new();
     private static long s_bytes;
 
+    static FilterBlockCache() => CachedMemory.Register(Clear);
+
+    // Lets go of every block. A block in use stays valid for its lease; none goes back to the shared pool, which would keep it.
+    private static void Clear()
+    {
+        lock (s_lock)
+        {
+            foreach (Block block in s_lru)
+            {
+                block.Node = null;
+                block.Evicted = true;
+                block.Dropped = true;
+                if (block.Owner.TryGetTarget(out Store? owner))
+                {
+                    owner.Blocks.Remove(block.Key);
+                }
+            }
+
+            s_lru.Clear();
+            s_bytes = 0;
+        }
+    }
+
     /// <summary>Gets the bytes of pixels held now (for tests).</summary>
     internal static long HeldBytes
     {
@@ -150,7 +173,10 @@ internal static class FilterBlockCache
         if (block.Pixels is { } p)
         {
             block.Pixels = null;
-            Pools<Rgba32>.Pool.Return(p);
+            if (!block.Dropped)
+            {
+                Pools<Rgba32>.Pool.Return(p);
+            }
         }
     }
 
@@ -207,6 +233,9 @@ internal static class FilterBlockCache
         public FilterBlockKey Key { get; } = key;
 
         public object Gate { get; } = new();
+
+        /// <summary>Gets or sets whether a release of cached memory let go of the block.</summary>
+        public bool Dropped { get; set; }
 
         public Rgba32[]? Pixels { get; set; }
 

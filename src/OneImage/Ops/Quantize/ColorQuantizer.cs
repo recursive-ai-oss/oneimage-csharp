@@ -55,6 +55,9 @@ internal sealed class ColorQuantizer
     // the frames of an animation one after another then allocates nothing. A set that grew for translucent input is not kept.
     private static long[][]? s_spare;
 
+    /// <summary>Lets go of the spare histogram.</summary>
+    public static void Trim() => Interlocked.Exchange(ref s_spare, null);
+
     private void ReleaseHistogram()
     {
         long[] w = _w;

@@ -323,7 +323,13 @@ public static class TextShaping
         }
 
         FontFace face = font.Face.Data;
-        OneShapedRun run = Scratch ??= new OneShapedRun();
+        ThreadSlot<OneShapedRun> kept = t_run ??= CachedMemory.NewSlot<OneShapedRun>();
+        OneShapedRun? run = kept.Value;
+        if (run is null)
+        {
+            kept.Value = run = new OneShapedRun();
+        }
+
         try
         {
             OneFontShaping.ShapeRun(text, face.Inner, run, rightToLeft, FontBridge.Options(options?.Language, options?.Kerning ?? KerningMode.Normal, options?.Features, options?.Vertical ?? false));
@@ -368,7 +374,7 @@ public static class TextShaping
     }
 
     [ThreadStatic]
-    private static OneShapedRun? Scratch;
+    private static ThreadSlot<OneShapedRun>? t_run;
 }
 
 /// <summary>Reads descriptive properties of a font's face that <see cref="Font"/> does not expose.</summary>

@@ -97,6 +97,28 @@ internal static class SpillEpochs
         }
     }
 
+    /// <summary>
+    /// Lets go of the idle buffers and of those waiting for readers; a reader that still holds a span keeps its buffer alive by
+    /// that, and it is never handed out again.
+    /// </summary>
+    public static void Trim()
+    {
+        lock (s_gate)
+        {
+            s_free.Clear();
+            s_freeBytes = 0;
+            foreach (Epoch e in s_closed)
+            {
+                e.Limbo = null;
+                e.Bytes = 0;
+            }
+
+            s_current.Limbo = null;
+            s_current.Bytes = 0;
+            s_limboBytes = 0;
+        }
+    }
+
     /// <summary>Takes an evicted buffer: it is reused once every reader that might hold a span of it has left.</summary>
     public static void Defer(byte[] buffer)
     {

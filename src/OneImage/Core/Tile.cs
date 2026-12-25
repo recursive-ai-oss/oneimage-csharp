@@ -19,6 +19,7 @@ internal sealed partial class Tile
     private static long s_copied;
 
     private readonly ITileStore? _store;
+    private readonly int _generation = CachedMemory.Generation;
     private byte[]? _buffer;
     private int _refs;
 
@@ -85,6 +86,9 @@ internal sealed partial class Tile
         return t;
     }
 
+    /// <summary>Gets a value indicating whether cached memory was released since this tile was made.</summary>
+    internal bool OutlivedRelease => _generation != CachedMemory.Generation;
+
     public Tile Retain()
     {
         Interlocked.Increment(ref _refs);
@@ -122,7 +126,10 @@ internal sealed partial class Tile
 
             byte[] buf = _buffer!;
             _buffer = [];
-            _store.Return(buf);
+            if (!OutlivedRelease || _store != PooledTileStore.Instance)
+            {
+                _store.Return(buf);
+            }
         }
     }
 }

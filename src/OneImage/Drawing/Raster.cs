@@ -33,11 +33,11 @@ internal sealed class Raster
     private const int MaxKeptPoints = 1 << 16;
 
     [ThreadStatic]
-    private static Raster? s_spare0;
+    private static ThreadSlot<Raster>? t_spare0;
     [ThreadStatic]
-    private static Raster? s_spare1;
+    private static ThreadSlot<Raster>? t_spare1;
     [ThreadStatic]
-    private static FlatPath? s_flat;
+    private static ThreadSlot<FlatPath>? t_flat;
 
     private Edge[] _edges = new Edge[16];
     private int _count;
@@ -166,23 +166,24 @@ internal sealed class Raster
 
     public static Raster BuildScoped(Path path, Matrix3x2 matrix, int width, int height, double tolerance, CancellationToken cancel = default)
     {
-        FlatPath flat = s_flat ?? new FlatPath(Path.MaxFlattenedPoints);
-        s_flat = null;
+        ThreadSlot<FlatPath> kept = t_flat ??= CachedMemory.NewSlot<FlatPath>();
+        FlatPath flat = kept.Value ?? new FlatPath(Path.MaxFlattenedPoints);
+        kept.Value = null;
         flat.Reset();
         flat.Cancel = cancel;
         try
         {
             Flattener.FlattenRelative(path, matrix, tolerance, (0, 0, width, height), flat);
             Raster r;
-            if (s_spare0 is { } a)
+            if (t_spare0 is { Value: { } a } first)
             {
                 r = a;
-                s_spare0 = null;
+                first.Value = null;
             }
-            else if (s_spare1 is { } b)
+            else if (t_spare1 is { Value: { } b } second)
             {
                 r = b;
-                s_spare1 = null;
+                second.Value = null;
             }
             else
             {
@@ -200,7 +201,7 @@ internal sealed class Raster
         {
             if (flat.Xy.Length <= MaxKeptPoints * 2)
             {
-                s_flat = flat;
+                kept.Value = flat;
             }
         }
     }
@@ -213,13 +214,14 @@ internal sealed class Raster
             return;
         }
 
-        if (s_spare0 is null)
+        ThreadSlot<Raster> first = t_spare0 ??= CachedMemory.NewSlot<Raster>();
+        if (first.Value is null)
         {
-            s_spare0 = this;
+            first.Value = this;
         }
         else
         {
-            s_spare1 ??= this;
+            (t_spare1 ??= CachedMemory.NewSlot<Raster>()).Value ??= this;
         }
     }
 

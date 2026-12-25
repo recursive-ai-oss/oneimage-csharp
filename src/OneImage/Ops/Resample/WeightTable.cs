@@ -188,13 +188,22 @@ internal sealed class WeightTable
     // Tables are built in per-thread scratch and only the exact-size result is allocated: a miss for a size that was never seen
     // (a stream of differently sized crops) used to cost a growing list plus its copy as well.
     [ThreadStatic]
-    private static WeightBuffers? t_scratch;
+    private static ThreadSlot<WeightBuffers>? t_scratch;
 
     private const long MaxRetainedScratchBytes = 4L << 20;
 
+    /// <summary>Lets go of the cached tables (each thread's build scratch is a <see cref="ThreadSlot{T}"/>).</summary>
+    public static void Trim() => s_cache.Clear();
+
     private static WeightTable BuildCore(int sourceSize, int outputSize, double scale, ResamplingFilter filter)
     {
-        WeightBuffers buffers = t_scratch ??= new WeightBuffers();
+        ThreadSlot<WeightBuffers> slot = t_scratch ??= CachedMemory.NewSlot<WeightBuffers>();
+        WeightBuffers? buffers = slot.Value;
+        if (buffers is null)
+        {
+            slot.Value = buffers = new WeightBuffers();
+        }
+
         try
         {
             buffers.Fill(sourceSize, outputSize, scale, filter);

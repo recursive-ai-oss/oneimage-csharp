@@ -59,7 +59,7 @@ internal static class BooleanEngine
     }
 
     [ThreadStatic]
-    private static Scratch? t_scratch;
+    private static ThreadSlot<Scratch>? t_scratch;
 
     /// <summary>Working arrays kept per thread between calls, so a repeated operation allocates little.</summary>
     private sealed class Scratch
@@ -125,8 +125,9 @@ internal static class BooleanEngine
     public static Path Run(ReadOnlySpan<Path> subject, ReadOnlySpan<Path> clip, BooleanOperation op, IntersectionRule subjectRule, IntersectionRule clipRule, float tolerance)
     {
         Seg[] segs = Pools<Seg>.Pool.Rent(256);
-        Scratch sc = t_scratch ?? new Scratch();
-        t_scratch = null;
+        ThreadSlot<Scratch> kept = t_scratch ??= CachedMemory.NewSlot<Scratch>();
+        Scratch sc = kept.Value ?? new Scratch();
+        kept.Value = null;
         try
         {
             int n = 0;
@@ -153,7 +154,7 @@ internal static class BooleanEngine
             Pools<Seg>.Pool.Return(segs);
             if (!sc.IsLarge)
             {
-                t_scratch = sc; // reused by the next call on this thread unless it grew big
+                kept.Value = sc; // reused by the next call on this thread unless it grew big
             }
         }
     }

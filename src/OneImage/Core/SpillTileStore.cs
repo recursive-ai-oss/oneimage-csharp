@@ -114,7 +114,7 @@ internal sealed class SpillTileStore : ITileStore, IDisposable
             e.Slot = -1;
         }
 
-        if (buf != null)
+        if (buf != null && !tile.OutlivedRelease)
         {
             Return(buf);
         }

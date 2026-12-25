@@ -208,6 +208,34 @@ public static class ImageEngine
         }
     }
 
+    /// <summary>
+    /// Gives back the memory the library keeps only to make later calls faster, in this package and in the companion packages
+    /// (Text, Svg, PDF, PSD, Metafile). Call it when the process should be small again: the last picture was closed, or the
+    /// system is short of memory.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// It lets go of the pooled tile and scratch buffers, the cache of computed tiles (whatever
+    /// <see cref="CacheBudgetBytes"/> says, which stays as set), the buffers, tables and coders that threads keep between calls,
+    /// cached color transforms and resampling weights, cached SVG filter output and the fonts loaded through
+    /// <c>SystemFonts.Installed</c>.
+    /// </para>
+    /// <para>
+    /// It does not touch what belongs to an object the caller still holds: canvases, loaded images and the pixels decoded for
+    /// them (see <see cref="Image.ReleaseDecodedPixels"/>), documents, font collections. Small tables built once per process stay.
+    /// Buffers in .NET's shared <see cref="System.Buffers.ArrayPool{T}"/> cannot be emptied from outside; the runtime trims
+    /// that pool itself during garbage collections when memory is short. Caches private to other libraries are not covered.
+    /// </para>
+    /// <para>
+    /// Safe to call from any thread at any time, also while images are being processed: buffers in use stay valid, results do
+    /// not change, and the next calls are slower while the pools fill again. Work that is running during the call may keep some
+    /// of its working memory. The call frees nothing by itself; the garbage collector does, at its next collection. Images
+    /// that were only dropped give their memory up once their finalizers have run, so it can take two collections; none of
+    /// it goes back into the pools.
+    /// </para>
+    /// </remarks>
+    public static void ReleaseCachedMemory() => CachedMemory.Release();
+
     /// <summary>Resolves a per-call request (0 or less means default) to an effective degree, capped by <see cref="MaxDegree"/>.</summary>
     internal static int ResolveDegree(int requested)
     {

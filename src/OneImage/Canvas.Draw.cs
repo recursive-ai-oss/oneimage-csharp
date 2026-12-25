@@ -137,8 +137,9 @@ public sealed partial class Canvas
 
         // Writable tiles are taken one by one (the tile table is single-writer); painting them is independent per tile and
         // runs in parallel. Each tile's result depends only on its own rasterization, so the output never depends on scheduling.
-        List<(int Tx, int Ty, Tile Tile)> touched = s_touched ??= [];
-        s_touched = null; // taken: a fill started from a paint callback on this thread builds its own list
+        ThreadSlot<List<(int Tx, int Ty, Tile Tile)>> kept = t_touched ??= CachedMemory.NewSlot<List<(int Tx, int Ty, Tile Tile)>>();
+        List<(int Tx, int Ty, Tile Tile)> touched = kept.Value ?? [];
+        kept.Value = null; // taken: a fill started from a paint callback on this thread builds its own list
         touched.Clear();
         for (int ty = raster.MinTileY; ty <= raster.MaxTileY; ty++)
         {
@@ -165,11 +166,11 @@ public sealed partial class Canvas
         }
 
         touched.Clear();
-        s_touched = touched;
+        kept.Value = touched;
     }
 
     [ThreadStatic]
-    private static List<(int Tx, int Ty, Tile Tile)>? s_touched;
+    private static ThreadSlot<List<(int Tx, int Ty, Tile Tile)>>? t_touched;
 
     // Kept apart so a fill that stays on one thread does not allocate the closure the parallel loop needs.
     private void PaintTilesInParallel(List<(int Tx, int Ty, Tile Tile)> touched, int degree, Raster raster, Raster? clip, FillPlan plan, FillSettings s, CancellationToken cancel) =>

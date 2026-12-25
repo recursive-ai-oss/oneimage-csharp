@@ -40,6 +40,18 @@ internal sealed class PooledTileStore : ITileStore
     /// <summary>Gets the bytes currently idle in the pool (diagnostics).</summary>
     public long PooledBytes => Interlocked.Read(ref _pooledBytes);
 
+    /// <summary>Lets go of every idle buffer.</summary>
+    public void Trim()
+    {
+        foreach (var queue in _queues)
+        {
+            while (queue.TryDequeue(out byte[]? idle))
+            {
+                Interlocked.Add(ref _pooledBytes, -idle.Length);
+            }
+        }
+    }
+
     public byte[] Rent(int length, bool clear)
     {
         int shift = Shift(length);

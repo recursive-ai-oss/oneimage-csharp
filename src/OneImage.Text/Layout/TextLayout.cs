@@ -585,7 +585,7 @@ internal sealed class TextLayout
     // The glyphs of the run being shaped. One list per thread is reused by every layout, so building a layout does not allocate a
     // list of its own for the shaper to fill; a list that a very long run made large is let go afterwards.
     [ThreadStatic]
-    private static List<OneCodePointGlyph>? s_run;
+    private static ThreadSlot<List<OneCodePointGlyph>>? t_run;
 
     private const int RetainedRunGlyphs = 1 << 16;
     private int[] _cps = new int[64];
@@ -656,7 +656,13 @@ internal sealed class TextLayout
         }
 
         GlyphStyle st = Styles[_runStyle];
-        List<OneCodePointGlyph> run = s_run ??= [];
+        ThreadSlot<List<OneCodePointGlyph>> kept = t_run ??= CachedMemory.NewSlot<List<OneCodePointGlyph>>();
+        List<OneCodePointGlyph>? run = kept.Value;
+        if (run is null)
+        {
+            kept.Value = run = [];
+        }
+
         run.Clear();
         try
         {
@@ -699,7 +705,7 @@ internal sealed class TextLayout
         run.Clear();
         if (run.Capacity > RetainedRunGlyphs)
         {
-            s_run = null;
+            kept.Value = null;
         }
 
         _pending = 0;

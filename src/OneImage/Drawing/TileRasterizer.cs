@@ -8,6 +8,9 @@ internal sealed class RasterScratch
 {
     private static readonly ConcurrentBag<RasterScratch> Pool = [];
 
+    /// <summary>Lets go of every idle scratch.</summary>
+    public static void Trim() => Pool.Clear();
+
     /// <summary>Coverage accumulation in fixed point (see <see cref="TileRasterizer.One"/>): one row of Tile.Size + 2 cells per tile row.</summary>
     public readonly long[] Accum = new long[(Tile.Size + 2) * Tile.Size];
 

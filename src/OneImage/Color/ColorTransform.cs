@@ -221,6 +221,19 @@ internal sealed class ColorTransform
         return built;
     }
 
+    /// <summary>Lets go of every cached transform; the next conversion builds its own again.</summary>
+    public static void Trim()
+    {
+        lock (s_gate)
+        {
+            s_cache.Clear();
+            s_recent.Clear();
+            s_cachedBytes = 0;
+        }
+
+        s_defaults.Clear();
+    }
+
     /// <summary>The conversion used when only color models are known: default profiles, relative colorimetric with black point compensation.</summary>
     public static ColorTransform Default(ColorModel from, ColorModel to) =>
         s_defaults.GetOrAdd((from, to), static k => Get(ColorProfile.DefaultFor(k.Item1), ColorProfile.DefaultFor(k.Item2), RenderingIntent.RelativeColorimetric, true));

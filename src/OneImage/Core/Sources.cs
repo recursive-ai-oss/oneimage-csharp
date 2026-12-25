@@ -307,10 +307,13 @@ internal sealed class PooledBytes
         return new PooledBytes(buf, len);
     }
 
+    private readonly int _generation = CachedMemory.Generation;
+
     ~PooledBytes()
     {
         byte[]? b = Interlocked.Exchange(ref _buffer, null);
-        if (b != null)
+        // After a release the buffer is left to the collector: the shared pool could not be emptied of it again.
+        if (b != null && _generation == CachedMemory.Generation)
         {
             Pools<byte>.Pool.Return(b);
         }
