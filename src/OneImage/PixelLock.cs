@@ -86,6 +86,10 @@ public sealed class PixelLock<T> : IDisposable
         finally
         {
             Pools<T>.Pool.Return(staging);
+            if (_access != LockAccess.Read)
+            {
+                _canvas.EndWriteLock();
+            }
         }
     }
 

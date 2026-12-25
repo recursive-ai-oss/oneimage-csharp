@@ -259,6 +259,11 @@ public sealed partial class Canvas : IDisposable
             throw;
         }
 
+        if (access != LockAccess.Read)
+        {
+            _openWriteLocks++;
+        }
+
         return new PixelLock<T>(this, rect, access, null, 0, staging);
     }
 

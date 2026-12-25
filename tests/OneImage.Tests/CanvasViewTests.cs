@@ -84,11 +84,13 @@ public class CanvasViewTests
         Assert.Throws<ImageOperationException>(() => canvas.Fill(Brush.FromImage(canvas.AsImage()), OneImage.Drawing.Path.Rectangle(0, 0, 50, 50)));
     }
 
-    [Fact]
-    public void NoViewWhileAWriteLockIsOpen()
+    [Theory]
+    [InlineData(8)] // inside one tile: the lock writes the tile itself
+    [InlineData(150)] // across tiles: the lock writes a copy, committed when disposed
+    public void NoViewWhileAWriteLockIsOpen(int size)
     {
         using Canvas canvas = Painted(A);
-        PixelLock<Rgba32> open = canvas.Lock<Rgba32>(new ImageRect(0, 0, 8, 8), LockAccess.Write);
+        PixelLock<Rgba32> open = canvas.Lock<Rgba32>(new ImageRect(0, 0, size, size), LockAccess.Write);
         Assert.Throws<InvalidOperationException>(() => canvas.AsImage());
         using (canvas.Lock<Rgba32>(new ImageRect(0, 0, 8, 8), LockAccess.Read))
         {
