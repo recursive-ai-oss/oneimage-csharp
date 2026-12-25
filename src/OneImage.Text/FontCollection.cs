@@ -71,6 +71,31 @@ public sealed class FontCollection : IReadOnlyCollection<FontFamily>
     /// <exception cref="FontFormatException">The data is not a usable font, or is larger than <see cref="MaxFileBytes"/>.</exception>
     public FontFamily Add(ReadOnlyMemory<byte> data) => AddCollection(data)[0];
 
+    /// <summary>
+    /// Adds a font the caller already holds in memory and reads it from that array, without copying it: for an application that
+    /// has loaded the same bytes for another purpose. Otherwise as <see cref="Add(ReadOnlyMemory{byte})"/>.
+    /// </summary>
+    /// <remarks>
+    /// The collection, its families and every font made from them read <paramref name="data"/> for as long as they live, so the
+    /// bytes must not change in that time; a change gives wrong glyphs or a <see cref="FontFormatException"/> later. WOFF and WOFF 2.0
+    /// files have to be unpacked, into memory of the collection's own, and so does the rare font with color pictures and no
+    /// outline tables, which is copied; for those the array is not kept.
+    /// </remarks>
+    /// <param name="data">The font file: the whole array.</param>
+    /// <returns>The family of the file's first face.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="data"/> is null.</exception>
+    /// <exception cref="FontFormatException">The data is not a usable font, or is larger than <see cref="MaxFileBytes"/>.</exception>
+    public FontFamily AddWithoutCopy(byte[] data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (data.Length > MaxFileBytes)
+        {
+            throw new FontFormatException("The font file is larger than the supported maximum.");
+        }
+
+        return AddParsed(data)[0];
+    }
+
     /// <summary>Adds every face of a font file, which may be a TrueType Collection (.ttc) or a single font.</summary>
     /// <param name="path">The file to read.</param>
     /// <returns>The family of each face, in file order (repeats when faces share a family).</returns>
