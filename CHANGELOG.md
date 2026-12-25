@@ -4,6 +4,31 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-26
+
+### Added
+
+- `ImageEngine.ReleaseCachedMemory()` gives back the pooled buffers and caches that the library and its companion packages keep only to make later calls faster. In a test that decoded pictures and rendered text, SVG and PDF, 257 MB of live memory became 14 MB. The memory is free for the garbage collector afterwards; the process shrinks when .NET next collects.
+- `Canvas.AsImage()`: a view of a canvas that copies nothing, for compositing or encoding a layer that is disposed or redrawn right after. Reading it after the canvas is written or disposed throws `ImageOperationException`. A composited layer that took 305 KB of allocations with `Snapshot()` took 12 KB.
+- `CopyPixelsTo(Span<byte>, ...)` on `Image` and `ImageFrame`: straight-alpha RGBA, 4 bytes a pixel.
+- `FontCollection.AddWithoutCopy(byte[])` reads a font the caller already holds in memory without copying it.
+- `FrameInfo.Refusal` and `ImageFrame.Refusal`: why one page of a file was refused.
+- **`RecursiveAI.OneImage.Pdf`:** `PdfRenderLimits.MaxDocumentCacheBytes` (default 128 MiB) bounds what one loaded document keeps between draws.
+
+### Changed
+
+- **`RecursiveAI.OneImage.Pdf`: a page that is refused no longer fails the load.** A page over the size limits, or whose page object can't be read, is loaded as a 1 x 1 frame with a `Refusal`; reading its pixels throws `ImageLimitException` or `ImageFormatException`. A format that holds only one picture (JPEG, BMP) still saves the first page. The load fails only if no page is usable. If your code relied on `Load` to reject such a file, check `Refusal`.
+- **`RecursiveAI.OneImage.Pdf`: PDF bytes passed as `ReadOnlyMemory<byte>` (or `byte[]`) are now read where they are. Don't change or reuse them while the image is in use.** Before, they were copied.
+- **`RecursiveAI.OneImage.Pdf`:** pages drawn longest ago are dropped when a document is over `MaxDocumentCacheBytes`, and drawn again from the file, with the same pixels, when needed. `ReleaseDecodedPixels()` on a frame now frees what was kept for that page.
+- Scratch arrays over 65,536 elements now come from the library's own pools instead of .NET's shared pool. They are let go by `ReleaseCachedMemory()`, or by a full garbage collection once they have been idle for 30 to 60 seconds.
+- Filling and drawing on a `Canvas` allocate less: a strip of text went from 44-47 KB to 2-4 KB.
+
+### Fixed
+
+- **`RecursiveAI.OneImage.Pdf`: memory when drawing many pages.** Paging through a 200-page scanned file of about 130 MB, the process reached 2.1 GB and stayed there; it now peaks at 1.1 GB and holds about 0.7 GB after the last page, or 0.9 and 0.6 GB if you call `ReleaseDecodedPixels()` after each page. Each drawn scan page leaves about 33 MB for the garbage collector instead of 55 MB.
+- **WebP: cancelling a lossless decode, or reading a damaged file, could throw `AggregateException`** instead of `OperationCanceledException` or `ImageFormatException`. This also affected lossy WebP with transparency. All versions from 1.0.0 to 1.15.0 are affected.
+- Filling or clipping a `Canvas` with an image that turns out to be damaged could also throw `AggregateException`; it now throws the documented exception. Affected: 1.1.0 to 1.15.0.
+
 ## [1.15.0] - 2026-12-25
 
 ### Security
@@ -465,7 +490,8 @@ First release, published on NuGet as `RecursiveAI.OneImage` (namespace `OneImage
 - Depends only on the .NET base class library; NativeAOT- and trim-compatible.
 - Documentation: a guide, a migration guide from ImageSharp and System.Drawing, a comparison with other libraries, and a [performance page](https://github.com/recursive-ai-oss/oneimage-csharp/blob/v1.0.0/docs/performance.md) with the benchmark method and every loss.
 
-[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.15.0...HEAD
+[Unreleased]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.16.0...HEAD
+[1.16.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/recursive-ai-oss/oneimage-csharp/compare/v1.12.0...v1.13.0
