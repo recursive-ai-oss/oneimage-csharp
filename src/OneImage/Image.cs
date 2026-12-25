@@ -176,6 +176,36 @@ public sealed partial class Image
     public void CopyPixelsTo<T>(Span<T> destination, ImageRect rect, bool useRegionCache, int maxDegree = 0, CancellationToken cancellationToken = default)
         where T : unmanaged, IPixel<T> => _frames[0].CopyPixelsTo(destination, rect, useRegionCache, maxDegree, cancellationToken);
 
+    /// <summary>
+    /// Computes a rectangle of frame 0 as straight-alpha RGBA, 4 bytes per pixel in the order R, G, B, A, for callers that hold bytes: the
+    /// same as <c>CopyPixelsTo&lt;Rgba32&gt;</c> over the same memory, whatever the format of the pixels is (gray and RGB without alpha
+    /// come out opaque). The region plane of a large JPEG or PNG is used as by that call.
+    /// </summary>
+    /// <param name="destination">Receives <c>rect.Width * rect.Height</c> tightly packed pixels of 4 bytes.</param>
+    /// <param name="rect">The rectangle.</param>
+    /// <param name="maxDegree">Most threads to use; 0 means the default.</param>
+    /// <param name="cancellationToken">Cancels the computation.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The rectangle is outside the frame.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is too short.</exception>
+    /// <exception cref="ImageFormatException">The underlying data is corrupt.</exception>
+    public void CopyPixelsTo(Span<byte> destination, ImageRect rect, int maxDegree = 0, CancellationToken cancellationToken = default) =>
+        CopyPixelsTo(destination, rect, true, maxDegree, cancellationToken);
+
+    /// <summary>
+    /// <see cref="CopyPixelsTo(Span{byte}, ImageRect, int, CancellationToken)"/> choosing whether this read may build the region plane
+    /// of a large JPEG or PNG; see <see cref="ImageFrame.CopyPixelsTo{T}(Span{T}, ImageRect, bool, int, CancellationToken)"/>.
+    /// </summary>
+    /// <param name="destination">Receives <c>rect.Width * rect.Height</c> tightly packed pixels of 4 bytes.</param>
+    /// <param name="rect">The rectangle.</param>
+    /// <param name="useRegionCache">Whether this read may build or count toward the per-frame region plane.</param>
+    /// <param name="maxDegree">Most threads to use; 0 means the default.</param>
+    /// <param name="cancellationToken">Cancels the computation.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The rectangle is outside the frame.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is too short.</exception>
+    /// <exception cref="ImageFormatException">The underlying data is corrupt.</exception>
+    public void CopyPixelsTo(Span<byte> destination, ImageRect rect, bool useRegionCache, int maxDegree = 0, CancellationToken cancellationToken = default) =>
+        CopyPixelsTo(Kernels.SpanCast.As<Rgba32>(destination), rect, useRegionCache, maxDegree, cancellationToken);
+
     /// <summary>Computes frame 0 only as an array; for another frame use <c>Frames[i].ToArray</c>. See <see cref="ImageFrame.ToArray{T}"/>.</summary>
     /// <typeparam name="T">The pixel struct.</typeparam>
     /// <param name="cancellationToken">Cancels the computation.</param>
