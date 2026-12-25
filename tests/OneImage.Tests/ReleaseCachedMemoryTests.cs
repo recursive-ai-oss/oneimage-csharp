@@ -64,6 +64,31 @@ public class ReleaseCachedMemoryTests
     }
 
     [Fact]
+    public void SpillTilesThatDieAfterAReleaseAreNotCountedAsResident()
+    {
+        using var store = new SpillTileStore(4 << 20, System.IO.Path.GetTempPath(), long.MaxValue);
+        for (int round = 0; round < 3; round++)
+        {
+            var tiles = new Tile[64];
+            for (int i = 0; i < tiles.Length; i++)
+            {
+                tiles[i] = Tile.Rent(Tile.ByteSize(PixelFormat.Rgba8), clear: true, store);
+                tiles[i].Seal();
+            }
+
+            ImageEngine.ReleaseCachedMemory();
+            foreach (Tile tile in tiles)
+            {
+                tile.Release();
+            }
+
+            Assert.Equal(0, store.Statistics.ResidentBytes);
+        }
+
+        Assert.Equal(0, store.Statistics.TilesWritten); // 4 MiB of live tiles at most: nothing had to go to disk
+    }
+
+    [Fact]
     public void LargeScratchArraysAreLetGoToo()
     {
         var pool = Assert.IsType<ReleasablePool<byte>>(Pools<byte>.Pool);

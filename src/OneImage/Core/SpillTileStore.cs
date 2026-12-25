@@ -75,6 +75,11 @@ internal sealed class SpillTileStore : ITileStore, IDisposable
     public void Return(byte[] buffer)
     {
         Interlocked.Add(ref _resident, -buffer.Length);
+        Pool(buffer);
+    }
+
+    private static void Pool(byte[] buffer)
+    {
         if (!SpillEpochs.TryFree(buffer))
         {
             PooledTileStore.Instance.Return(buffer);
@@ -114,9 +119,14 @@ internal sealed class SpillTileStore : ITileStore, IDisposable
             e.Slot = -1;
         }
 
-        if (buf != null && !tile.OutlivedRelease)
+        if (buf != null)
         {
-            Return(buf);
+            // Always counted out; only a tile older than a release of cached memory is left to the collector, not pooled.
+            Interlocked.Add(ref _resident, -buf.Length);
+            if (!tile.OutlivedRelease)
+            {
+                Pool(buf);
+            }
         }
 
         if (slot >= 0)
