@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Known faults
+
+- **Saving a picture onto the file it was loaded from fails and deletes that file.** `Image.Load("photo.jpg").Resize(width: 50).Save("photo.jpg")` throws `IOException`, and photo.jpg is gone; `SaveAsync` does the same. An existing file can also be deleted when saving over it fails for another reason. Confirmed in 1.0.0, 1.4.0, 1.10.2, 1.15.0 and 1.16.0. Until a fix is out, save under a new name and then replace the old file ([guide](docs/guide.md#known-fault-a-failed-save-can-destroy-the-existing-file)).
+- **`RecursiveAI.OneImage.Psd`: a `PsdFile.Save(path)` that fails or is cancelled leaves an existing file overwritten and incomplete.** Confirmed in 1.4.0, 1.10.2, 1.15.0 and 1.16.0. The same workaround applies.
+
 ## [1.16.0] - 2026-12-26
 
 ### Added

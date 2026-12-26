@@ -13,6 +13,14 @@ files are read through bounds-checked managed code.
 [![.NET 8 | 10](https://img.shields.io/badge/.NET-8.0%20%7C%2010.0-512BD4)](#install)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 
+> **Known fault: don't save a picture onto the file it was loaded from.**
+> `Image.Load("photo.jpg").Resize(width: 50).Save("photo.jpg")` throws
+> `IOException` and **deletes photo.jpg**. Confirmed in 1.0.0, 1.4.0,
+> 1.10.2, 1.15.0 and 1.16.0. Save under a new name, then replace the old
+> file. A save that fails for another reason can destroy an existing
+> target file too. A fix is coming
+> ([details and workaround](docs/guide.md#known-fault-a-failed-save-can-destroy-the-existing-file)).
+
 How many times faster OneImage is than ImageSharp 3.1.12 on each
 benchmark task (wall-clock time, log scale, higher is better; a task
 where OneImage is slower shows as a bar to the left, a tie in gray):

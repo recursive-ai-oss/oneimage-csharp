@@ -97,6 +97,23 @@ Async variants exist for I/O: `LoadAsync`, `IdentifyAsync`, `SaveAsync`. Everyth
 
 ## Saving
 
+### Known fault: a failed save can destroy the existing file
+
+**Don't save a picture onto the file it was loaded from.** `Save` and `SaveAsync` to that path throw `IOException`, because the loaded picture still has the file open, and then delete it. **The original is lost.** Confirmed in 1.0.0, 1.4.0, 1.10.2, 1.15.0 and 1.16.0, on Linux. A fix is coming.
+
+An existing file is also deleted when saving over it fails for another reason: `Save` deletes it when the picture being saved turns out to be damaged, and both methods delete it when writing fails.
+
+Until the fix is out, save under a new name and replace the old file once that has worked:
+
+```csharp
+Image.Load("photo.jpg").Resize(width: 50).Save("photo.new.jpg");
+File.Move("photo.new.jpg", "photo.jpg", overwrite: true);
+```
+
+`PsdFile.Save` has a related fault, see [PSD and PSB](psd.md#known-limitations).
+
+### Formats and options
+
 `Save(path)` picks the format from the extension. A stream or `IBufferWriter<byte>` needs the format: `PngFormat.Instance`, `JpegFormat.Instance`, `GifFormat.Instance`, `BmpFormat.Instance`, `IcoFormat.Instance`, `TiffFormat.Instance`, or `WebPFormat.Instance`.
 
 Codec settings go in `SaveOptions.EncoderOptions`:
