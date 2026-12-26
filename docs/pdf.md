@@ -16,7 +16,9 @@ pdf.Frames[0].ToImage().Resize(width: 400).Save("thumb.webp");   // drawn at 400
 
 `PdfRenderOptions`: `Dpi` (150), `FirstPage`/`PageCount` (the selected pages are frames; the frame size is the page box, with rotation and user unit applied, times dpi/72, rounded to the nearest pixel), `Box` (crop box, limited to the media box), `Annotations` (view, print or none), `GenerateAppearances` (true), `Background` (opaque white; pass a transparent color for the page content alone), `Password`, `Limits` (`PdfRenderLimits`) and `DocumentLimits` (OnePDF's parsing and interpretation limits). Everything is documented on the types.
 
-A page that cannot be used on its own (its size at the chosen DPI is over the `ImageLimits`, for example through a huge `/UserUnit`, or its page object cannot be read) does not stop the file from loading. Its frame is 1 × 1 pixel, `Frames[i].Refusal` (and `FrameInfo.Refusal` from `Image.Identify`) says why, and reading its pixels throws `ImageLimitException` or `ImageFormatException`, so saving or resizing every page fails rather than leaving one out. A selection with no usable page fails to load.
+A page whose size at the chosen DPI is over the `ImageLimits`, for example through a huge `/UserUnit`, does not stop the file from loading. Its frame is 1 × 1 pixel, `Frames[i].Refusal` (and `FrameInfo.Refusal` from `Image.Identify`) says why, and reading its pixels throws `ImageLimitException` or `ImageFormatException`, so saving or resizing every page fails rather than leaving one out. A selection with no usable page fails to load.
+
+**A page of a damaged file can be missing without a `Refusal`.** A page whose page object is missing or cannot be read is left out: it has no frame, it is not counted, and the pages after it move up, so a frame's index can differ from the page's place in the file. Nothing reports this; if every page matters, compare the frame count with the number of pages you expect. A page object nested deeper than 256 levels fails the whole load with `ImageLimitException`.
 
 ## Images that are left out
 
